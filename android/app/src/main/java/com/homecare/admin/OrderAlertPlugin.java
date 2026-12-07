@@ -37,6 +37,8 @@ public class OrderAlertPlugin extends Plugin implements TextToSpeech.OnInitListe
 
     private TextToSpeech tts;
     private boolean ttsReady = false;
+    private String pendingSpokenText = null;
+    private int pendingRepeatCount = 1;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private Runnable pendingRepeatRunnable;
 
@@ -45,7 +47,13 @@ public class OrderAlertPlugin extends Plugin implements TextToSpeech.OnInitListe
         activeInstance = this;
         OrderMonitorService.createChannels(getContext());
         createOrderChannel();
-        tts = new TextToSpeech(getContext().getApplicationContext(), this);
+        initTts();
+    }
+
+    private void initTts() {
+        try {
+            tts = new TextToSpeech(getContext().getApplicationContext(), this);
+        } catch (Throwable ignored) {}
     }
 
     public static void notifyOrderUpdateToJs(String bookingId) {
@@ -65,9 +73,16 @@ public class OrderAlertPlugin extends Plugin implements TextToSpeech.OnInitListe
             if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
                 tts.setLanguage(Locale.getDefault());
             }
-            tts.setSpeechRate(1.0f);
+            tts.setSpeechRate(0.98f);
             tts.setPitch(1.02f);
             ttsReady = true;
+
+            if (pendingSpokenText != null && !pendingSpokenText.isEmpty()) {
+                String text = pendingSpokenText;
+                int repeat = pendingRepeatCount;
+                pendingSpokenText = null;
+                speakOrder(text, repeat);
+            }
         }
     }
 
@@ -119,8 +134,10 @@ public class OrderAlertPlugin extends Plugin implements TextToSpeech.OnInitListe
             .putBoolean(OrderMonitorService.KEY_ACTIVE, true)
             .apply();
 
-        Intent serviceIntent = new Intent(getContext(), OrderMonitorService.class);
-        ContextCompat.startForegroundService(getContext(), serviceIntent);
+        try {
+            Intent serviceIntent = new Intent(getContext(), OrderMonitorService.class);
+            ContextCompat.startForegroundService(getContext(), serviceIntent);
+        } catch (Throwable ignored) {}
         OrderCheckJobService.scheduleNext(getContext(), 15_000, 60_000);
         OrderCheckReceiver.scheduleAlarmCheck(getContext(), 15_000);
 
@@ -211,6 +228,7 @@ public class OrderAlertPlugin extends Plugin implements TextToSpeech.OnInitListe
     }
 
     private void stopInternal() {
+        pendingSpokenText = null;
         if (pendingRepeatRunnable != null) {
             mainHandler.removeCallbacks(pendingRepeatRunnable);
             pendingRepeatRunnable = null;
@@ -248,46 +266,61 @@ public class OrderAlertPlugin extends Plugin implements TextToSpeech.OnInitListe
 
     private void playAttentionTone() {
         try {
-            ToneGenerator tg = new ToneGenerator(AudioManager.STREAM_NOTIFICATION, 100);
-            tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 380);
-            mainHandler.postDelayed(tg::release, 650);
+            int stream = OrderMonitorService.pickLoudestAlertStream(getContext());
+            ToneGenerator tg = new ToneGenerator(stream, ToneGenerator.MAX_VOLUME);
+            tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 420);
+            mainHandler.postDelayed(tg::release, 700);
         } catch (Throwable ignored) {}
     }
 
     private void speakOrder(String spokenText, int repeatCount) {
-        if (!ttsReady || tts == null) return;
+        if (!ttsReady || tts == null) {
+            pendingSpokenText = spokenText;
+            pendingRepeatCount = repeatCount;
+            if (tts == null) initTts();
+            return;
+        }
 
         try {
+            int stream = OrderMonitorService.pickLoudestAlertStream(getContext());
             AudioManager am = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
             if (am != null) {
-                am.requestAudioFocus(
-                    null,
-                    AudioManager.STREAM_MUSIC,
-                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
-                );
+                am.requestAudioFocus(null, stream, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK);
             }
-        } catch (Throwable ignored) {}
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                tts.setAudioAttributes(OrderMonitorService.buildSpeechAttributesForStream(stream));
+            }
 
-        Bundle params = new Bundle();
-        params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC);
-        params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f);
+            Bundle params = new Bundle();
+            params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, stream);
+            params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f);
 
-        mainHandler.postDelayed(() -> {
-            if (tts == null) return;
-            try {
-                tts.speak(spokenText, TextToSpeech.QUEUE_FLUSH, params, "homecare_order_1");
-            } catch (Throwable ignored) {}
-        }, 450);
-
-        if (repeatCount > 1) {
-            pendingRepeatRunnable = () -> {
+            mainHandler.postDelayed(() -> {
                 if (tts == null) return;
                 try {
-                    tts.speak(spokenText, TextToSpeech.QUEUE_ADD, params, "homecare_order_2");
+                    int res = tts.speak(spokenText, TextToSpeech.QUEUE_FLUSH, params, "homecare_order_1");
+                    if (res == TextToSpeech.ERROR) {
+                        ttsReady = false;
+                        pendingSpokenText = spokenText;
+                        pendingRepeatCount = repeatCount;
+                        try {
+                            tts.shutdown();
+                        } catch (Throwable ignored) {}
+                        initTts();
+                    }
                 } catch (Throwable ignored) {}
-            };
-            mainHandler.postDelayed(pendingRepeatRunnable, 4800);
-        }
+            }, 450);
+
+            if (repeatCount > 1) {
+                pendingRepeatRunnable = () -> {
+                    if (tts == null || !ttsReady) return;
+                    try {
+                        tts.speak(spokenText, TextToSpeech.QUEUE_ADD, params, "homecare_order_2");
+                    } catch (Throwable ignored) {}
+                };
+                mainHandler.postDelayed(pendingRepeatRunnable, 4800);
+            }
+        } catch (Throwable ignored) {}
     }
 
     @Override

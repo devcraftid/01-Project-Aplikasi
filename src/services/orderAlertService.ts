@@ -88,7 +88,7 @@ function speakWebIndonesian(spokenText: string, repeatCount = 2) {
 
 export const orderAlertService = {
   buildSpokenMessage(booking: Pick<Booking, 'customer_name' | 'service_name' | 'start_time'>): string {
-    return `Orderan masuk! Pesanan baru dari ${booking.customer_name}, layanan ${
+    return `Orderan masuk! Orderan masuk dari ${booking.customer_name}, layanan ${
       booking.service_name
     }, pukul ${formatTimeShort(booking.start_time)}.`;
   },
@@ -163,9 +163,10 @@ export const orderAlertService = {
   },
 
   async testVoiceAlert() {
-    const title = 'Orderan Masuk! • Contoh Pelanggan';
+    const title = 'Orderan Masuk! • Ibu Sari';
     const body = 'Pijat Relaksasi Full Body (Rp 150.000) • Hari Ini 14:00';
-    const spokenText = 'Orderan masuk! Ada pesanan pijat homecare baru.';
+    const spokenText =
+      'Orderan masuk! Orderan masuk dari Ibu Sari, layanan Pijat Relaksasi, pukul 14:00.';
 
     if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') {
       try {

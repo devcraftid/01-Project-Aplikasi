@@ -74,6 +74,52 @@ public class OrderMonitorService extends Service implements TextToSpeech.OnInitL
         ensureTtsInitialized(getApplicationContext());
     }
 
+    public static int pickLoudestAlertStream(Context ctx) {
+        try {
+            AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return AudioManager.STREAM_ALARM;
+
+            int notifVol = am.getStreamVolume(AudioManager.STREAM_NOTIFICATION);
+            int notifMax = Math.max(1, am.getStreamMaxVolume(AudioManager.STREAM_NOTIFICATION));
+            float notifRatio = (float) notifVol / notifMax;
+
+            int alarmVol = am.getStreamVolume(AudioManager.STREAM_ALARM);
+            int alarmMax = Math.max(1, am.getStreamMaxVolume(AudioManager.STREAM_ALARM));
+            float alarmRatio = (float) alarmVol / alarmMax;
+
+            int musicVol = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+            int musicMax = Math.max(1, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+            float musicRatio = (float) musicVol / musicMax;
+
+            // Prioritaskan stream notifikasi/alarm agar tetap kencang walau volume media = 0
+            if (notifRatio >= alarmRatio && notifRatio >= musicRatio && notifVol > 0) {
+                return AudioManager.STREAM_NOTIFICATION;
+            }
+            if (alarmRatio >= musicRatio && alarmVol > 0) {
+                return AudioManager.STREAM_ALARM;
+            }
+            if (musicVol > 0) {
+                return AudioManager.STREAM_MUSIC;
+            }
+            return AudioManager.STREAM_ALARM;
+        } catch (Throwable ignored) {
+            return AudioManager.STREAM_ALARM;
+        }
+    }
+
+    public static AudioAttributes buildSpeechAttributesForStream(int stream) {
+        int usage = AudioAttributes.USAGE_ALARM;
+        if (stream == AudioManager.STREAM_NOTIFICATION) {
+            usage = AudioAttributes.USAGE_NOTIFICATION_RINGTONE;
+        } else if (stream == AudioManager.STREAM_MUSIC) {
+            usage = AudioAttributes.USAGE_MEDIA;
+        }
+        return new AudioAttributes.Builder()
+            .setUsage(usage)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build();
+    }
+
     private static synchronized void ensureTtsInitialized(Context ctx) {
         if (sharedTts == null) {
             try {
@@ -87,7 +133,7 @@ public class OrderMonitorService extends Service implements TextToSpeech.OnInitL
                         ) {
                             sharedTts.setLanguage(Locale.getDefault());
                         }
-                        sharedTts.setSpeechRate(1.0f);
+                        sharedTts.setSpeechRate(0.98f);
                         sharedTts.setPitch(1.02f);
                         sharedTtsReady = true;
 
@@ -108,20 +154,38 @@ public class OrderMonitorService extends Service implements TextToSpeech.OnInitL
     }
 
     private static void speakWithRepeat(Context ctx, String spoken) {
-        if (!sharedTtsReady || sharedTts == null) return;
+        if (!sharedTtsReady || sharedTts == null) {
+            pendingSpokenText = spoken;
+            ensureTtsInitialized(ctx);
+            return;
+        }
         try {
+            int stream = pickLoudestAlertStream(ctx);
             AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
             if (am != null) {
-                am.requestAudioFocus(
-                    null,
-                    AudioManager.STREAM_MUSIC,
-                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
-                );
+                am.requestAudioFocus(null, stream, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK);
             }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                sharedTts.setAudioAttributes(buildSpeechAttributesForStream(stream));
+            }
+
             Bundle params = new Bundle();
-            params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC);
+            params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, stream);
             params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f);
-            sharedTts.speak(spoken, TextToSpeech.QUEUE_FLUSH, params, "bg_order_1");
+
+            int firstRes = sharedTts.speak(spoken, TextToSpeech.QUEUE_FLUSH, params, "bg_order_1");
+            if (firstRes == TextToSpeech.ERROR) {
+                // Jika koneksi engine TTS sempat terputus oleh sistem, inisialisasi ulang dan antrekan
+                try {
+                    sharedTts.shutdown();
+                } catch (Throwable ignored) {}
+                sharedTts = null;
+                sharedTtsReady = false;
+                pendingSpokenText = spoken;
+                ensureTtsInitialized(ctx);
+                return;
+            }
+
             mainHandler.postDelayed(
                 () -> {
                     if (sharedTtsReady && sharedTts != null) {
@@ -130,7 +194,7 @@ public class OrderMonitorService extends Service implements TextToSpeech.OnInitL
                         } catch (Throwable ignored) {}
                     }
                 },
-                4500
+                4800
             );
         } catch (Throwable ignored) {}
     }
@@ -167,7 +231,6 @@ public class OrderMonitorService extends Service implements TextToSpeech.OnInitL
 
     @Override
     public void onTimeout(int startId, int fgsType) {
-        // Wajib di Android 15/16 agar dataSync FGS tidak melempar ForegroundServiceDidNotStopInTimeException
         try {
             OrderCheckJobService.scheduleNext(getApplicationContext(), 15_000, 60_000);
             OrderCheckReceiver.scheduleAlarmCheck(getApplicationContext(), 15_000);
@@ -266,7 +329,7 @@ public class OrderMonitorService extends Service implements TextToSpeech.OnInitL
                     " " +
                     startTime;
                 String spoken =
-                    "Orderan masuk! Pesanan baru dari " +
+                    "Orderan masuk! Orderan masuk dari " +
                     customerName +
                     ", layanan " +
                     serviceName +
@@ -379,7 +442,7 @@ public class OrderMonitorService extends Service implements TextToSpeech.OnInitL
 
             if (sharedTtsReady && sharedTts != null) {
                 pendingSpokenText = null;
-                mainHandler.postDelayed(() -> speakWithRepeat(ctx, spoken), 450);
+                mainHandler.postDelayed(() -> speakWithRepeat(ctx, spoken), 500);
             } else {
                 pendingSpokenText = spoken;
             }
@@ -475,17 +538,10 @@ public class OrderMonitorService extends Service implements TextToSpeech.OnInitL
 
     private static void playAttentionSound(Context ctx) {
         try {
-            Uri uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
-            Ringtone ringtone = RingtoneManager.getRingtone(ctx, uri);
-            if (ringtone != null) {
-                ringtone.play();
-            }
-        } catch (Throwable ignored) {}
-
-        try {
-            ToneGenerator tg = new ToneGenerator(AudioManager.STREAM_MUSIC, 90);
-            tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 380);
-            mainHandler.postDelayed(tg::release, 650);
+            int stream = pickLoudestAlertStream(ctx);
+            ToneGenerator tg = new ToneGenerator(stream, ToneGenerator.MAX_VOLUME);
+            tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 420);
+            mainHandler.postDelayed(tg::release, 700);
         } catch (Throwable ignored) {}
     }
 
