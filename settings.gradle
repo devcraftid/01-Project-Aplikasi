@@ -1,0 +1,20 @@
+rootProject.name = 'HomeCareAdmin'
+
+include ':app'
+project(':app').projectDir = new File(settingsDir, 'android/app')
+
+include ':capacitor-cordova-android-plugins'
+project(':capacitor-cordova-android-plugins').projectDir = new File(settingsDir, 'android/capacitor-cordova-android-plugins')
+
+def capSettings = new File(settingsDir, 'android/capacitor.settings.gradle')
+if (capSettings.exists()) {
+    capSettings.eachLine { line ->
+        def m = (line =~ /project\('([^']+)'\)\.projectDir\s*=\s*new File\('([^']+)'\)/)
+        if (m.find()) {
+            def projName = m.group(1)
+            def relPath = m.group(2).replaceFirst(/^\.\.\//, '')
+            include projName
+            project(projName).projectDir = new File(settingsDir, relPath)
+        }
+    }
+}
