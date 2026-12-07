@@ -59,7 +59,7 @@ public class OrderCheckJobService extends JobService {
                 );
                 if (prefs.getBoolean(OrderMonitorService.KEY_ACTIVE, false)) {
                     OrderMonitorService.pollAndAlertNow(getApplicationContext());
-                    scheduleNext(getApplicationContext(), 15_000, 30_000);
+                    scheduleNext(getApplicationContext(), 15_000, 60_000);
                 }
             } finally {
                 jobFinished(params, false);

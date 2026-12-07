@@ -58,7 +58,7 @@ public class OrderMonitorService extends Service implements TextToSpeech.OnInitL
     public static final String KEY_INITIAL_SEEDED = "initial_seeded";
 
     private static final String SERVICE_CHANNEL_ID = "homecare_bg_monitor_v1";
-    private static final String ALERT_CHANNEL_ID = "homecare_incoming_order_v3";
+    private static final String ALERT_CHANNEL_ID = "homecare_incoming_order_v4";
     private static final int SERVICE_NOTIF_ID = 6001;
 
     private ScheduledExecutorService scheduler;
@@ -76,76 +76,110 @@ public class OrderMonitorService extends Service implements TextToSpeech.OnInitL
 
     private static synchronized void ensureTtsInitialized(Context ctx) {
         if (sharedTts == null) {
-            sharedTts = new TextToSpeech(ctx.getApplicationContext(), status -> {
-                if (status == TextToSpeech.SUCCESS && sharedTts != null) {
-                    Locale idLocale = new Locale("id", "ID");
-                    int res = sharedTts.setLanguage(idLocale);
-                    if (
-                        res == TextToSpeech.LANG_MISSING_DATA ||
-                        res == TextToSpeech.LANG_NOT_SUPPORTED
-                    ) {
-                        sharedTts.setLanguage(Locale.getDefault());
-                    }
-                    sharedTts.setSpeechRate(1.0f);
-                    sharedTts.setPitch(1.02f);
-                    sharedTtsReady = true;
+            try {
+                sharedTts = new TextToSpeech(ctx.getApplicationContext(), status -> {
+                    if (status == TextToSpeech.SUCCESS && sharedTts != null) {
+                        Locale idLocale = new Locale("id", "ID");
+                        int res = sharedTts.setLanguage(idLocale);
+                        if (
+                            res == TextToSpeech.LANG_MISSING_DATA ||
+                            res == TextToSpeech.LANG_NOT_SUPPORTED
+                        ) {
+                            sharedTts.setLanguage(Locale.getDefault());
+                        }
+                        sharedTts.setSpeechRate(1.0f);
+                        sharedTts.setPitch(1.02f);
+                        sharedTtsReady = true;
 
-                    String queued = pendingSpokenText;
-                    pendingSpokenText = null;
-                    if (queued != null && !queued.isEmpty()) {
-                        speakWithRepeat(queued);
+                        String queued = pendingSpokenText;
+                        pendingSpokenText = null;
+                        if (queued != null && !queued.isEmpty()) {
+                            speakWithRepeat(ctx, queued);
+                        }
                     }
-                }
-            });
+                });
+            } catch (Throwable ignored) {}
         }
     }
 
     @Override
     public void onInit(int status) {
-        // Ditangani oleh lambda di ensureTtsInitialized
+        // Ditangani oleh callback di ensureTtsInitialized
     }
 
-    private static void speakWithRepeat(String spoken) {
+    private static void speakWithRepeat(Context ctx, String spoken) {
         if (!sharedTtsReady || sharedTts == null) return;
-        Bundle params = new Bundle();
-        params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_NOTIFICATION);
-        sharedTts.speak(spoken, TextToSpeech.QUEUE_FLUSH, params, "bg_order_1");
-        mainHandler.postDelayed(
-            () -> {
-                if (sharedTtsReady && sharedTts != null) {
-                    sharedTts.speak(spoken, TextToSpeech.QUEUE_ADD, params, "bg_order_2");
-                }
-            },
-            4500
-        );
+        try {
+            AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+            if (am != null) {
+                am.requestAudioFocus(
+                    null,
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+                );
+            }
+            Bundle params = new Bundle();
+            params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC);
+            params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f);
+            sharedTts.speak(spoken, TextToSpeech.QUEUE_FLUSH, params, "bg_order_1");
+            mainHandler.postDelayed(
+                () -> {
+                    if (sharedTtsReady && sharedTts != null) {
+                        try {
+                            sharedTts.speak(spoken, TextToSpeech.QUEUE_ADD, params, "bg_order_2");
+                        } catch (Throwable ignored) {}
+                    }
+                },
+                4500
+            );
+        } catch (Throwable ignored) {}
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-        if (!prefs.getBoolean(KEY_ACTIVE, false)) {
+        try {
+            SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+            if (!prefs.getBoolean(KEY_ACTIVE, false)) {
+                stopSelf();
+                return START_NOT_STICKY;
+            }
+
+            Notification ongoing = buildForegroundNotification();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    SERVICE_NOTIF_ID,
+                    ongoing,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                );
+            } else {
+                startForeground(SERVICE_NOTIF_ID, ongoing);
+            }
+
+            OrderCheckJobService.scheduleNext(getApplicationContext(), 15_000, 60_000);
+            OrderCheckReceiver.scheduleAlarmCheck(getApplicationContext(), 15_000);
+            startPolling();
+        } catch (Throwable ignored) {
             stopSelf();
             return START_NOT_STICKY;
         }
-
-        Notification ongoing = buildForegroundNotification();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(SERVICE_NOTIF_ID, ongoing, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
-        } else {
-            startForeground(SERVICE_NOTIF_ID, ongoing);
-        }
-
-        OrderCheckJobService.scheduleNext(getApplicationContext(), 15_000, 30_000);
-        OrderCheckReceiver.scheduleAlarmCheck(getApplicationContext(), 15_000);
-        startPolling();
         return START_STICKY;
+    }
+
+    @Override
+    public void onTimeout(int startId, int fgsType) {
+        // Wajib di Android 15/16 agar dataSync FGS tidak melempar ForegroundServiceDidNotStopInTimeException
+        try {
+            OrderCheckJobService.scheduleNext(getApplicationContext(), 15_000, 60_000);
+            OrderCheckReceiver.scheduleAlarmCheck(getApplicationContext(), 15_000);
+        } catch (Throwable ignored) {}
+        stopSelf();
     }
 
     @Override
     public void onTaskRemoved(Intent rootIntent) {
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         if (prefs.getBoolean(KEY_ACTIVE, false)) {
-            OrderCheckJobService.scheduleNext(getApplicationContext(), 3_000, 10_000);
+            OrderCheckJobService.scheduleNext(getApplicationContext(), 10_000, 60_000);
             OrderCheckReceiver.scheduleAlarmCheck(getApplicationContext(), 8_000);
         }
         super.onTaskRemoved(rootIntent);
@@ -258,8 +292,8 @@ public class OrderMonitorService extends Service implements TextToSpeech.OnInitL
             URL url = new URL(baseUrl + "/auth/v1/token?grant_type=refresh_token");
             HttpURLConnection conn = (HttpURLConnection) url.openConnection();
             conn.setRequestMethod("POST");
-            conn.setConnectTimeout(8000);
-            conn.setReadTimeout(8000);
+            conn.setConnectTimeout(6000);
+            conn.setReadTimeout(6000);
             conn.setRequestProperty("apikey", anonKey);
             conn.setRequestProperty("Content-Type", "application/json");
             conn.setDoOutput(true);
@@ -301,8 +335,8 @@ public class OrderMonitorService extends Service implements TextToSpeech.OnInitL
             URL url = new URL(urlStr);
             conn = (HttpURLConnection) url.openConnection();
             conn.setRequestMethod("GET");
-            conn.setConnectTimeout(8000);
-            conn.setReadTimeout(8000);
+            conn.setConnectTimeout(6000);
+            conn.setReadTimeout(6000);
             conn.setRequestProperty("apikey", anonKey);
             conn.setRequestProperty("Authorization", "Bearer " + accessToken);
             int code = conn.getResponseCode();
@@ -335,7 +369,7 @@ public class OrderMonitorService extends Service implements TextToSpeech.OnInitL
     }
 
     private static void triggerNativeAlert(Context ctx, String title, String body, String spoken) {
-        acquireBriefWakeLock(ctx);
+        wakeCpuAndScreen(ctx);
         ensureTtsInitialized(ctx);
 
         mainHandler.post(() -> {
@@ -345,23 +379,31 @@ public class OrderMonitorService extends Service implements TextToSpeech.OnInitL
 
             if (sharedTtsReady && sharedTts != null) {
                 pendingSpokenText = null;
-                mainHandler.postDelayed(() -> speakWithRepeat(spoken), 500);
+                mainHandler.postDelayed(() -> speakWithRepeat(ctx, spoken), 450);
             } else {
-                // Antrekan ucapan agar langsung berbunyi begitu TTS selesai cold-start
                 pendingSpokenText = spoken;
             }
         });
     }
 
-    private static void acquireBriefWakeLock(Context ctx) {
+    @SuppressWarnings("deprecation")
+    private static void wakeCpuAndScreen(Context ctx) {
         try {
             PowerManager pm = (PowerManager) ctx.getSystemService(POWER_SERVICE);
-            if (pm != null) {
-                PowerManager.WakeLock wl = pm.newWakeLock(
-                    PowerManager.PARTIAL_WAKE_LOCK,
-                    "HomeCareAdmin:OrderAlertWake"
+            if (pm == null) return;
+
+            PowerManager.WakeLock cpuLock = pm.newWakeLock(
+                PowerManager.PARTIAL_WAKE_LOCK,
+                "HomeCareAdmin:OrderAlertCpu"
+            );
+            cpuLock.acquire(15000);
+
+            if (!pm.isInteractive()) {
+                PowerManager.WakeLock screenLock = pm.newWakeLock(
+                    PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                    "HomeCareAdmin:OrderAlertScreen"
                 );
-                wl.acquire(15000);
+                screenLock.acquire(7000);
             }
         } catch (Throwable ignored) {}
     }
@@ -441,9 +483,9 @@ public class OrderMonitorService extends Service implements TextToSpeech.OnInitL
         } catch (Throwable ignored) {}
 
         try {
-            ToneGenerator tg = new ToneGenerator(AudioManager.STREAM_NOTIFICATION, 100);
-            tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 400);
-            mainHandler.postDelayed(tg::release, 700);
+            ToneGenerator tg = new ToneGenerator(AudioManager.STREAM_MUSIC, 90);
+            tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 380);
+            mainHandler.postDelayed(tg::release, 650);
         } catch (Throwable ignored) {}
     }
 

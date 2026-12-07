@@ -32,7 +32,7 @@ import java.util.Locale;
 @CapacitorPlugin(name = "OrderAlert")
 public class OrderAlertPlugin extends Plugin implements TextToSpeech.OnInitListener {
 
-    private static final String CHANNEL_ID = "homecare_incoming_order_v3";
+    private static final String CHANNEL_ID = "homecare_incoming_order_v4";
     private static volatile OrderAlertPlugin activeInstance;
 
     private TextToSpeech tts;
@@ -43,6 +43,7 @@ public class OrderAlertPlugin extends Plugin implements TextToSpeech.OnInitListe
     @Override
     public void load() {
         activeInstance = this;
+        OrderMonitorService.createChannels(getContext());
         createOrderChannel();
         tts = new TextToSpeech(getContext().getApplicationContext(), this);
     }
@@ -120,8 +121,8 @@ public class OrderAlertPlugin extends Plugin implements TextToSpeech.OnInitListe
 
         Intent serviceIntent = new Intent(getContext(), OrderMonitorService.class);
         ContextCompat.startForegroundService(getContext(), serviceIntent);
-        OrderCheckJobService.scheduleNext(getContext(), 15_000, 30_000);
-        OrderCheckReceiver.scheduleAlarmCheck(getContext(), 20_000);
+        OrderCheckJobService.scheduleNext(getContext(), 15_000, 60_000);
+        OrderCheckReceiver.scheduleAlarmCheck(getContext(), 15_000);
 
         JSObject ret = new JSObject();
         ret.put("started", true);
@@ -256,18 +257,34 @@ public class OrderAlertPlugin extends Plugin implements TextToSpeech.OnInitListe
     private void speakOrder(String spokenText, int repeatCount) {
         if (!ttsReady || tts == null) return;
 
+        try {
+            AudioManager am = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+            if (am != null) {
+                am.requestAudioFocus(
+                    null,
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+                );
+            }
+        } catch (Throwable ignored) {}
+
         Bundle params = new Bundle();
-        params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_NOTIFICATION);
+        params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC);
+        params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f);
 
         mainHandler.postDelayed(() -> {
             if (tts == null) return;
-            tts.speak(spokenText, TextToSpeech.QUEUE_FLUSH, params, "homecare_order_1");
+            try {
+                tts.speak(spokenText, TextToSpeech.QUEUE_FLUSH, params, "homecare_order_1");
+            } catch (Throwable ignored) {}
         }, 450);
 
         if (repeatCount > 1) {
             pendingRepeatRunnable = () -> {
                 if (tts == null) return;
-                tts.speak(spokenText, TextToSpeech.QUEUE_ADD, params, "homecare_order_2");
+                try {
+                    tts.speak(spokenText, TextToSpeech.QUEUE_ADD, params, "homecare_order_2");
+                } catch (Throwable ignored) {}
             };
             mainHandler.postDelayed(pendingRepeatRunnable, 4800);
         }

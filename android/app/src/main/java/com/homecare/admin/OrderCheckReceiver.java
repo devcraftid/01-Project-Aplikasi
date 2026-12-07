@@ -8,7 +8,6 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Build;
 import android.os.SystemClock;
-import androidx.core.content.ContextCompat;
 import java.util.concurrent.Executors;
 
 public class OrderCheckReceiver extends BroadcastReceiver {
@@ -38,7 +37,9 @@ public class OrderCheckReceiver extends BroadcastReceiver {
         long triggerAt = SystemClock.elapsedRealtime() + delayMs;
 
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && am.canScheduleExactAlarms()) {
+                am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi);
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi);
             } else {
                 am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi);
@@ -80,14 +81,7 @@ public class OrderCheckReceiver extends BroadcastReceiver {
             ACTION_CHECK_ORDERS.equals(action);
 
         if (shouldRun) {
-            try {
-                Intent serviceIntent = new Intent(context, OrderMonitorService.class);
-                ContextCompat.startForegroundService(context, serviceIntent);
-            } catch (Throwable ignored) {
-                // Android 15+ membatasi startForegroundService dataSync dari boot/bg; Job & Alarm tetap berjalan
-            }
-
-            OrderCheckJobService.scheduleNext(context, 3_000, 10_000);
+            OrderCheckJobService.scheduleNext(context, 15_000, 60_000);
             PendingResult pending = goAsync();
             Executors.newSingleThreadExecutor().execute(() -> {
                 try {
