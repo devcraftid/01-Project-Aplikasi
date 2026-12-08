@@ -11,13 +11,13 @@ import {
   Loader2,
   LocateFixed,
   MapPin,
-  MessageCircle,
   Trash2,
   UserCheck,
 } from 'lucide-react';
 import { AboutPanel } from './components/AboutPanel';
 import { BookingSuccessCard } from './components/BookingSuccessCard';
 import { FaqPanel } from './components/FaqPanel';
+import { WhatsappIcon } from './components/WhatsappIcon';
 import { isSupabaseConfigured } from './config/supabase';
 import { customerBookingService } from './services/customerBookingService';
 import type {
@@ -270,19 +270,22 @@ export default function App() {
 
           {business?.whatsapp_number && (
             <a
-              href={buildWhatsappUrl(business.whatsapp_number)}
+              href={buildWhatsappUrl(
+                business.whatsapp_number,
+                `Halo ${business.business_name || 'HomeCare Massage'}, saya ingin konsultasi mengenai layanan pijat.`
+              )}
               target="_blank"
               rel="noreferrer"
               className="inline-flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-2xl bg-emerald-700 px-3.5 text-xs font-semibold text-white hover:bg-emerald-800"
             >
-              <MessageCircle className="h-4 w-4" />
-              WhatsApp
+              <WhatsappIcon className="h-4 w-4" />
+              Konsultasi WA
             </a>
           )}
         </div>
       </header>
 
-      <main className="mx-auto max-w-2xl space-y-5 px-4 py-6">
+      <main className="mx-auto max-w-2xl space-y-5 px-4 py-6 pb-24">
         {/* Info Usaha & Area Layanan */}
         {business && (
           <section className="rounded-3xl border border-beige-200 bg-white p-5 shadow-soft space-y-3">
@@ -713,7 +716,7 @@ export default function App() {
                 <div className="rounded-2xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-900">
                   {!selectedTime && <p>• Pilih jam layanan terlebih dahulu.</p>}
                   {(latitude === null || longitude === null) && (
-                    <p>• Tekan tombol "Ambil GPS" untuk menyematkan lokasi Anda.</p>
+                    <p>• Aktifkan GPS untuk menyematkan lokasi Anda.</p>
                   )}
                 </div>
               )}
@@ -730,6 +733,22 @@ export default function App() {
           </form>
         )}
       </main>
+
+      {business?.whatsapp_number && (
+        <a
+          href={buildWhatsappUrl(
+            business.whatsapp_number,
+            `Halo ${business.business_name || 'HomeCare Massage'}, saya ingin konsultasi mengenai layanan pijat homecare.`
+          )}
+          target="_blank"
+          rel="noreferrer"
+          aria-label="Konsultasi via WhatsApp"
+          className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 rounded-full bg-emerald-600 px-4 py-3 text-sm font-bold text-white shadow-lg transition-transform hover:scale-[1.02] hover:bg-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+        >
+          <WhatsappIcon className="h-5 w-5" />
+          <span>Konsultasi</span>
+        </a>
+      )}
     </div>
   );
 }
