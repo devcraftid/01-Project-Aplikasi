@@ -11,12 +11,14 @@ import {
   Loader2,
   LocateFixed,
   MapPin,
+  ThumbsUp,
   Trash2,
   UserCheck,
 } from 'lucide-react';
 import { AboutPanel } from './components/AboutPanel';
 import { BookingSuccessCard } from './components/BookingSuccessCard';
 import { FaqPanel } from './components/FaqPanel';
+import { ReviewsPanel } from './components/ReviewsPanel';
 import { WhatsappIcon } from './components/WhatsappIcon';
 import { isSupabaseConfigured } from './config/supabase';
 import { customerBookingService } from './services/customerBookingService';
@@ -24,6 +26,7 @@ import type {
   BreakTime,
   BusinessProfile,
   BusySlot,
+  CustomerReview,
   Holiday,
   OperatingHour,
   PaymentMethod,
@@ -40,7 +43,7 @@ import {
 } from './utils/format';
 
 export default function App() {
-  const [mode, setMode] = useState<'book' | 'about' | 'faq'>('book');
+  const [mode, setMode] = useState<'book' | 'reviews' | 'about' | 'faq'>('book');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -49,6 +52,8 @@ export default function App() {
   const [operatingHours, setOperatingHours] = useState<OperatingHour[]>([]);
   const [holidays, setHolidays] = useState<Holiday[]>([]);
   const [breakTimes, setBreakTimes] = useState<BreakTime[]>([]);
+  const [reviews, setReviews] = useState<CustomerReview[]>([]);
+  const [reviewCodePrefill, setReviewCodePrefill] = useState('');
 
   // Form booking
   const [selectedServiceId, setSelectedServiceId] = useState<string>('');
@@ -79,12 +84,16 @@ export default function App() {
     setLoading(true);
     setLoadError(null);
     try {
-      const data = await customerBookingService.loadInitialData();
+      const [data, loadedReviews] = await Promise.all([
+        customerBookingService.loadInitialData(),
+        customerBookingService.loadReviews(),
+      ]);
       setBusiness(data.business);
       setServices(data.services);
       setOperatingHours(data.operatingHours);
       setHolidays(data.holidays);
       setBreakTimes(data.breakTimes);
+      setReviews(loadedReviews);
       if (data.services.length > 0) {
         setSelectedServiceId((prev) => prev || data.services[0].id);
       }
@@ -238,6 +247,7 @@ export default function App() {
         customer_longitude: longitude,
       });
       setSubmittedResult(res);
+      setReviewCodePrefill(res.booking_code);
       setCustomerNotes('');
       await refreshSlotsForDate(bookingDate);
     } catch (err) {
@@ -331,37 +341,31 @@ export default function App() {
         )}
 
         {/* Navigasi Menu Utama */}
-        <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-beige-200 bg-white p-1.5 shadow-soft">
-          <button
-            type="button"
-            onClick={() => setMode('book')}
-            className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl text-sm font-bold transition-colors ${
-              mode === 'book' ? 'bg-brown-700 text-white' : 'text-brown-700 hover:bg-cream-50'
-            }`}
-          >
-            <CalendarDays className="h-4 w-4" />
-            Pesan
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode('about')}
-            className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl text-sm font-bold transition-colors ${
-              mode === 'about' ? 'bg-brown-700 text-white' : 'text-brown-700 hover:bg-cream-50'
-            }`}
-          >
-            <Info className="h-4 w-4" />
-            Tentang
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode('faq')}
-            className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl text-sm font-bold transition-colors ${
-              mode === 'faq' ? 'bg-brown-700 text-white' : 'text-brown-700 hover:bg-cream-50'
-            }`}
-          >
-            <HelpCircle className="h-4 w-4" />
-            FAQ
-          </button>
+        <div className="grid grid-cols-4 gap-1.5 rounded-2xl border border-beige-200 bg-white p-1.5 shadow-soft">
+          {(
+            [
+              { id: 'book', label: 'Pesan', icon: CalendarDays },
+              { id: 'reviews', label: 'Rating', icon: ThumbsUp },
+              { id: 'about', label: 'Tentang', icon: Info },
+              { id: 'faq', label: 'FAQ', icon: HelpCircle },
+            ] as const
+          ).map((tab) => {
+            const Icon = tab.icon;
+            const active = mode === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setMode(tab.id)}
+                className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-1.5 text-xs font-bold transition-colors sm:text-sm ${
+                  active ? 'bg-brown-700 text-white' : 'text-brown-700 hover:bg-cream-50'
+                }`}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
         </div>
 
         {!isSupabaseConfigured ? (
@@ -385,6 +389,16 @@ export default function App() {
               Muat Ulang
             </button>
           </div>
+        ) : mode === 'reviews' ? (
+          <ReviewsPanel
+            reviews={reviews}
+            initialBookingCode={reviewCodePrefill}
+            onReviewSubmitted={(newReview) => {
+              setReviews((prev) => [newReview, ...prev.filter((r) => r.id !== newReview.id)]);
+              setReviewCodePrefill('');
+            }}
+            onSubmitReview={(input) => customerBookingService.submitReview(input)}
+          />
         ) : mode === 'about' ? (
           <AboutPanel
             business={business}

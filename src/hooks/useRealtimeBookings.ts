@@ -173,6 +173,13 @@ export function useRealtimeBookings(
             onChangeRef.current?.();
           }
         )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'customer_reviews' },
+          () => {
+            onChangeRef.current?.();
+          }
+        )
         .subscribe((status) => {
           if (disposed) return;
           if (status === 'SUBSCRIBED') {

@@ -122,3 +122,16 @@ export type AppTab =
   | 'transactions'
   | 'services'
   | 'settings';
+
+export interface CustomerReview {
+  id: string;
+  booking_id: string;
+  booking_code: string;
+  customer_name: string;
+  service_name: string;
+  rating: number;
+  comment: string;
+  is_visible: boolean;
+  created_at: string;
+  updated_at: string;
+}

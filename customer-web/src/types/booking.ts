@@ -82,3 +82,13 @@ export interface TrackedBookingResult {
   payment_method: PaymentMethod;
   payment_status: 'pending' | 'paid' | 'refunded';
 }
+
+export interface CustomerReview {
+  id: string;
+  booking_code: string;
+  customer_name: string;
+  service_name: string;
+  rating: number;
+  comment: string;
+  created_at: string;
+}

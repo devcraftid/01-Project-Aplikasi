@@ -3,6 +3,7 @@ import type {
   BreakTime,
   BusinessProfile,
   BusySlot,
+  CustomerReview,
   Holiday,
   OperatingHour,
   PaymentMethod,
@@ -107,5 +108,51 @@ export const customerBookingService = {
 
     if (error) throw new Error(error.message);
     return (data as TrackedBookingResult | null) ?? null;
+  },
+
+  async loadReviews(): Promise<CustomerReview[]> {
+    const sb = requireSupabase();
+    const { data, error } = await sb
+      .from('customer_reviews')
+      .select('id, booking_code, customer_name, service_name, rating, comment, created_at')
+      .eq('is_visible', true)
+      .order('created_at', { ascending: false })
+      .limit(50);
+
+    if (error) {
+      // Abaikan jika tabel migrasi ulasan belum dijalankan di Supabase
+      const msg = error.message.toLowerCase();
+      if (msg.includes('customer_reviews') || msg.includes('schema cache')) {
+        return [];
+      }
+      throw new Error(error.message);
+    }
+
+    return (data ?? []) as CustomerReview[];
+  },
+
+  async submitReview(input: {
+    booking_code: string;
+    rating: number;
+    comment: string;
+  }): Promise<CustomerReview> {
+    const sb = requireSupabase();
+    const { data, error } = await sb.rpc('submit_booking_review', {
+      p_booking_code: input.booking_code,
+      p_rating: input.rating,
+      p_comment: input.comment,
+    });
+
+    if (error) {
+      const msg = error.message.toLowerCase();
+      if (msg.includes('submit_booking_review') || msg.includes('schema cache')) {
+        throw new Error(
+          'Fitur rating belum aktif di server Supabase. Jalankan migrasi SQL customer_reviews_migration.sql terlebih dahulu.'
+        );
+      }
+      throw new Error(error.message);
+    }
+
+    return data as CustomerReview;
   },
 };

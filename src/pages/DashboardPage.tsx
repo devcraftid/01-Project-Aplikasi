@@ -1,16 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   ArrowRight,
+  Award,
   BatteryCharging,
   BellRing,
   CalendarCheck,
   Clock,
   Copy,
   ExternalLink,
+  Eye,
+  EyeOff,
   Globe,
   MapPin,
   MessageCircle,
   RefreshCw,
+  ThumbsUp,
+  Trash2,
   Wallet,
 } from 'lucide-react';
 import { BookingStatusBadge } from '../components/ui/Badge';
@@ -24,7 +29,8 @@ import { useToast } from '../hooks/useToast';
 import type { BookingNotificationItem } from '../hooks/useRealtimeBookings';
 import { dashboardService } from '../services/dashboardService';
 import { orderAlertService } from '../services/orderAlertService';
-import type { AppTab, Booking } from '../types/database';
+import { reviewService } from '../services/reviewService';
+import type { AppTab, Booking, CustomerReview } from '../types/database';
 import {
   buildWhatsappUrl,
   formatDateIndo,
@@ -52,18 +58,30 @@ export function DashboardPage({
 }: DashboardPageProps) {
   const { showToast } = useToast();
   const [batteryUnrestricted, setBatteryUnrestricted] = useState(true);
+  const [reviews, setReviews] = useState<CustomerReview[]>([]);
+  const [confirmDeleteReviewId, setConfirmDeleteReviewId] = useState<string | null>(null);
+
+  const loadReviews = useCallback(() => {
+    void reviewService
+      .listReviews()
+      .then(setReviews)
+      .catch(() => undefined);
+  }, []);
+
   const fetcher = useCallback(() => dashboardService.fetchSummary(), []);
   const { data, loading, error, refresh, silentRefresh } = useAsyncData(fetcher);
 
   useEffect(() => {
     void orderAlertService.isIgnoringBatteryOptimizations().then(setBatteryUnrestricted);
-  }, []);
+    loadReviews();
+  }, [loadReviews]);
 
   useEffect(() => {
     if (refreshSignal > 0) {
       void silentRefresh();
+      loadReviews();
     }
-  }, [refreshSignal, silentRefresh]);
+  }, [refreshSignal, silentRefresh, loadReviews]);
 
   if (loading && !data) {
     return <LoadingState message="Memuat ringkasan dashboard..." />;
@@ -357,6 +375,133 @@ export function DashboardPage({
                 <p className="text-xs text-brown-600">
                   {b.service_name} • {formatRupiah(b.service_price)}
                 </p>
+              </Card>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Rating & Ulasan Pelanggan */}
+      <section className="space-y-2.5">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-1.5">
+            <Award className="h-4 w-4 text-brown-700" />
+            <h3 className="text-base font-bold text-brown-900">
+              Rating &amp; Ulasan ({reviews.length})
+            </h3>
+          </div>
+          {reviews.length > 0 && (
+            <span className="rounded-full bg-beige-100 px-2.5 py-1 text-xs font-bold text-brown-800">
+              Rata-rata{' '}
+              {(reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length).toFixed(1)}/5
+            </span>
+          )}
+        </div>
+
+        {reviews.length === 0 ? (
+          <EmptyState
+            icon={<ThumbsUp className="h-6 w-6" />}
+            title="Belum ada ulasan pelanggan"
+            description="Ulasan pelanggan yang masuk menggunakan kode booking dari website akan tampil di sini."
+          />
+        ) : (
+          <div className="space-y-2.5">
+            {reviews.map((rev) => (
+              <Card key={rev.id} className="space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate font-bold text-brown-900">{rev.customer_name}</p>
+                    <p className="text-xs text-brown-500">
+                      {rev.service_name} &bull; {rev.booking_code}
+                    </p>
+                  </div>
+                  <span className="shrink-0 rounded-full bg-brown-700 px-2.5 py-0.5 text-xs font-bold text-white">
+                    {rev.rating}/5
+                  </span>
+                </div>
+
+                {rev.comment ? (
+                  <p className="text-xs leading-relaxed text-brown-700">
+                    &ldquo;{rev.comment}&rdquo;
+                  </p>
+                ) : null}
+
+                <div className="flex items-center justify-between border-t border-beige-100 pt-2">
+                  <span
+                    className={`text-[11px] font-semibold ${
+                      rev.is_visible ? 'text-emerald-700' : 'text-brown-400'
+                    }`}
+                  >
+                    {rev.is_visible ? 'Tampil di website' : 'Disembunyikan'}
+                  </span>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await reviewService.setVisibility(rev.id, !rev.is_visible);
+                          loadReviews();
+                          showToast(
+                            rev.is_visible
+                              ? 'Ulasan disembunyikan dari website.'
+                              : 'Ulasan ditampilkan di website.',
+                            'info'
+                          );
+                        } catch (err) {
+                          showToast(
+                            err instanceof Error ? err.message : 'Gagal mengubah status ulasan.',
+                            'error'
+                          );
+                        }
+                      }}
+                      className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-beige-200 bg-cream-50 px-2.5 text-xs font-semibold text-brown-800"
+                    >
+                      {rev.is_visible ? (
+                        <>
+                          <EyeOff className="h-3.5 w-3.5" />
+                          Sembunyikan
+                        </>
+                      ) : (
+                        <>
+                          <Eye className="h-3.5 w-3.5" />
+                          Tampilkan
+                        </>
+                      )}
+                    </button>
+
+                    {confirmDeleteReviewId === rev.id ? (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await reviewService.deleteReview(rev.id);
+                            setConfirmDeleteReviewId(null);
+                            loadReviews();
+                            showToast('Ulasan dihapus.', 'success');
+                          } catch (err) {
+                            showToast(
+                              err instanceof Error ? err.message : 'Gagal menghapus ulasan.',
+                              'error'
+                            );
+                          }
+                        }}
+                        className="inline-flex min-h-[34px] items-center gap-1 rounded-xl bg-red-600 px-2.5 text-xs font-semibold text-white"
+                      >
+                        Konfirmasi Hapus
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteReviewId(rev.id)}
+                        className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-red-200 bg-red-50 px-2.5 text-xs font-semibold text-red-700"
+                        aria-label="Hapus ulasan"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
               </Card>
             ))}
           </div>
