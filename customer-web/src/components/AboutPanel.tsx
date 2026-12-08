@@ -1,4 +1,6 @@
+import { useEffect, useState } from 'react';
 import {
+  Award,
   CalendarDays,
   Clock,
   Flower2,
@@ -6,7 +8,10 @@ import {
   MapPin,
   MessageCircle,
   UserCheck,
+  X,
+  ZoomIn,
 } from 'lucide-react';
+import certificateImage from '../assets/sertifikat-slimming-lymphatic.jpg';
 import type {
   BusinessProfile,
   OperatingHour,
@@ -43,6 +48,18 @@ export function AboutPanel({
   services,
   onBook,
 }: AboutPanelProps) {
+  const [isCertificateOpen, setIsCertificateOpen] = useState(false);
+
+  useEffect(() => {
+    if (!isCertificateOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsCertificateOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isCertificateOpen]);
   const businessName = business?.business_name || 'HomeCare Massage';
   const therapistName = business?.therapist_name || 'Terapis Berpengalaman';
   const description =
@@ -98,6 +115,42 @@ export function AboutPanel({
               </div>
             </div>
           ) : null}
+        </div>
+      </section>
+
+      <section className="rounded-3xl border border-beige-200 bg-white p-5 shadow-soft space-y-3">
+        <div className="flex items-center gap-2">
+          <Award className="h-4 w-4 text-brown-600" />
+          <h3 className="text-sm font-bold text-brown-900">
+            Sertifikasi &amp; Pelatihan Terapis
+          </h3>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setIsCertificateOpen(true)}
+          className="group relative block w-full overflow-hidden rounded-2xl border border-beige-200 bg-cream-50 text-left focus:outline-none focus:ring-2 focus:ring-brown-700/30"
+        >
+          <img
+            src={certificateImage}
+            alt="Sertifikat Pelatihan Slimming Lymphatic atas nama Jeni Anggraini"
+            className="w-full object-cover transition-transform duration-300 group-hover:scale-[1.01]"
+          />
+          <span className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1.5 rounded-full bg-brown-900/80 px-3 py-1.5 text-[11px] font-semibold text-white backdrop-blur-sm">
+            <ZoomIn className="h-3.5 w-3.5" />
+            Perbesar Sertifikat
+          </span>
+        </button>
+
+        <div className="rounded-2xl border border-beige-200 bg-cream-50/70 px-3.5 py-2.5">
+          <p className="text-xs font-bold text-brown-900">
+            Sertifikat Partisipasi Pelatihan Slimming Lymphatic
+          </p>
+          <p className="mt-0.5 text-[11px] leading-relaxed text-brown-600">
+            Atas nama <span className="font-semibold text-brown-800">Jeni Anggraini</span>{' '}
+            &mdash; diselenggarakan oleh PT Raja Bintang Prima di bidang layanan kesehatan
+            &amp; kecantikan (Tangerang, 20 September 2025).
+          </p>
         </div>
       </section>
 
@@ -209,6 +262,40 @@ export function AboutPanel({
           </a>
         )}
       </div>
+
+      {isCertificateOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Pratinjau Sertifikat Terapis"
+          onClick={() => setIsCertificateOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-brown-950/80 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(event) => event.stopPropagation()}
+            className="relative max-h-[90vh] w-full max-w-2xl overflow-hidden rounded-3xl border border-beige-200 bg-white p-3 shadow-2xl"
+          >
+            <div className="mb-2 flex items-center justify-between gap-2 px-1">
+              <p className="text-xs font-bold text-brown-900">
+                Sertifikat Pelatihan Slimming Lymphatic &mdash; Jeni Anggraini
+              </p>
+              <button
+                type="button"
+                onClick={() => setIsCertificateOpen(false)}
+                aria-label="Tutup pratinjau sertifikat"
+                className="flex h-8 w-8 items-center justify-center rounded-full border border-beige-200 bg-cream-50 text-brown-700 hover:bg-beige-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <img
+              src={certificateImage}
+              alt="Sertifikat Pelatihan Slimming Lymphatic atas nama Jeni Anggraini"
+              className="max-h-[78vh] w-full rounded-2xl object-contain"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
