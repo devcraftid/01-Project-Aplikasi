@@ -6,16 +6,18 @@ import {
   Clock,
   Flower2,
   HandHeart,
+  HelpCircle,
+  Info,
   Loader2,
   LocateFixed,
   MapPin,
   MessageCircle,
-  Search,
   Trash2,
   UserCheck,
 } from 'lucide-react';
+import { AboutPanel } from './components/AboutPanel';
 import { BookingSuccessCard } from './components/BookingSuccessCard';
-import { TrackBookingPanel } from './components/TrackBookingPanel';
+import { FaqPanel } from './components/FaqPanel';
 import { isSupabaseConfigured } from './config/supabase';
 import { customerBookingService } from './services/customerBookingService';
 import type {
@@ -38,7 +40,7 @@ import {
 } from './utils/format';
 
 export default function App() {
-  const [mode, setMode] = useState<'book' | 'track'>('book');
+  const [mode, setMode] = useState<'book' | 'about' | 'faq'>('book');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -68,7 +70,6 @@ export default function App() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submittedResult, setSubmittedResult] = useState<SubmittedBookingResult | null>(null);
-  const [trackCodePrefill, setTrackCodePrefill] = useState('');
 
   const fetchCatalog = useCallback(async () => {
     if (!isSupabaseConfigured) {
@@ -313,26 +314,37 @@ export default function App() {
           </section>
         )}
 
-        {/* Navigasi Tab Pesan / Lacak */}
-        <div className="grid grid-cols-2 gap-2 rounded-2xl border border-beige-200 bg-white p-1.5 shadow-soft">
+        {/* Navigasi Menu Utama */}
+        <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-beige-200 bg-white p-1.5 shadow-soft">
           <button
             type="button"
             onClick={() => setMode('book')}
-            className={`min-h-[44px] rounded-xl text-sm font-bold transition-colors ${
+            className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl text-sm font-bold transition-colors ${
               mode === 'book' ? 'bg-brown-700 text-white' : 'text-brown-700 hover:bg-cream-50'
             }`}
           >
-            Pesan Layanan
+            <CalendarDays className="h-4 w-4" />
+            Pesan
           </button>
           <button
             type="button"
-            onClick={() => setMode('track')}
+            onClick={() => setMode('about')}
             className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl text-sm font-bold transition-colors ${
-              mode === 'track' ? 'bg-brown-700 text-white' : 'text-brown-700 hover:bg-cream-50'
+              mode === 'about' ? 'bg-brown-700 text-white' : 'text-brown-700 hover:bg-cream-50'
             }`}
           >
-            <Search className="h-4 w-4" />
-            Cek Status
+            <Info className="h-4 w-4" />
+            Tentang
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode('faq')}
+            className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl text-sm font-bold transition-colors ${
+              mode === 'faq' ? 'bg-brown-700 text-white' : 'text-brown-700 hover:bg-cream-50'
+            }`}
+          >
+            <HelpCircle className="h-4 w-4" />
+            FAQ
           </button>
         </div>
 
@@ -357,16 +369,23 @@ export default function App() {
               Muat Ulang
             </button>
           </div>
-        ) : mode === 'track' ? (
-          <TrackBookingPanel key={trackCodePrefill} initialCode={trackCodePrefill} />
+        ) : mode === 'about' ? (
+          <AboutPanel
+            business={business}
+            operatingHours={operatingHours}
+            services={services}
+            onBook={() => setMode('book')}
+          />
+        ) : mode === 'faq' ? (
+          <FaqPanel
+            business={business}
+            operatingHours={operatingHours}
+            onBook={() => setMode('book')}
+          />
         ) : submittedResult ? (
           <BookingSuccessCard
             result={submittedResult}
             business={business}
-            onTrack={(code) => {
-              setTrackCodePrefill(code);
-              setMode('track');
-            }}
             onBookAnother={() => {
               setSubmittedResult(null);
               setSelectedTime('');

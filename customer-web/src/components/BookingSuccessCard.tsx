@@ -1,4 +1,4 @@
-import { CheckCircle2, Clock, Copy, MessageCircle, Search } from 'lucide-react';
+import { CheckCircle2, Clock, Copy, MessageCircle } from 'lucide-react';
 import { useState } from 'react';
 import type { BusinessProfile, SubmittedBookingResult } from '../types/booking';
 import {
@@ -11,14 +11,12 @@ import {
 interface BookingSuccessCardProps {
   result: SubmittedBookingResult;
   business: BusinessProfile | null;
-  onTrack: (code: string) => void;
   onBookAnother: () => void;
 }
 
 export function BookingSuccessCard({
   result,
   business,
-  onTrack,
   onBookAnother,
 }: BookingSuccessCardProps) {
   const [copied, setCopied] = useState(false);
@@ -105,17 +103,8 @@ export function BookingSuccessCard({
 
         <button
           type="button"
-          onClick={() => onTrack(result.booking_code)}
-          className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-brown-700 px-5 text-sm font-semibold text-white hover:bg-brown-800"
-        >
-          <Search className="h-4 w-4" />
-          Cek Status Pesanan
-        </button>
-
-        <button
-          type="button"
           onClick={onBookAnother}
-          className="flex min-h-[46px] w-full items-center justify-center rounded-2xl border border-beige-300 bg-white px-5 text-sm font-semibold text-brown-800 hover:bg-cream-50"
+          className="flex min-h-[46px] w-full items-center justify-center rounded-2xl bg-brown-700 px-5 text-sm font-semibold text-white hover:bg-brown-800"
         >
           Buat Pesanan Baru
         </button>
