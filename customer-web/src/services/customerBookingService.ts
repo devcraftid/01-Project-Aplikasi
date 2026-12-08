@@ -35,8 +35,17 @@ export const customerBookingService = {
     if (holidaysRes.error) throw new Error(holidaysRes.error.message);
     if (breaksRes.error) throw new Error(breaksRes.error.message);
 
+    const rawBusiness = (settingsRes.data as BusinessProfile | null) ?? null;
+    const fallbackWa = String(import.meta.env.VITE_WHATSAPP_NUMBER ?? '').trim();
+    const business = rawBusiness
+      ? {
+          ...rawBusiness,
+          whatsapp_number: rawBusiness.whatsapp_number?.trim() || fallbackWa,
+        }
+      : null;
+
     return {
-      business: (settingsRes.data as BusinessProfile | null) ?? null,
+      business,
       services: (servicesRes.data ?? []) as ServiceCatalogItem[],
       operatingHours: (hoursRes.data ?? []) as OperatingHour[],
       holidays: (holidaysRes.data ?? []) as Holiday[],

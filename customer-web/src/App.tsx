@@ -69,6 +69,7 @@ export default function App() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submittedResult, setSubmittedResult] = useState<SubmittedBookingResult | null>(null);
+  const [waNotice, setWaNotice] = useState<string | null>(null);
 
   const fetchCatalog = useCallback(async () => {
     if (!isSupabaseConfigured) {
@@ -247,6 +248,16 @@ export default function App() {
     }
   };
 
+  const whatsappNumber =
+    business?.whatsapp_number?.trim() ||
+    String(import.meta.env.VITE_WHATSAPP_NUMBER ?? '').trim();
+  const whatsappConsultUrl = whatsappNumber
+    ? buildWhatsappUrl(
+        whatsappNumber,
+        `Halo ${business?.business_name || 'HomeCare Massage'}, saya ingin konsultasi mengenai layanan pijat homecare.`
+      )
+    : null;
+
   return (
     <div className="min-h-screen bg-cream-100 text-brown-900">
       {/* Header */}
@@ -268,12 +279,9 @@ export default function App() {
             </div>
           </div>
 
-          {business?.whatsapp_number && (
+          {whatsappConsultUrl ? (
             <a
-              href={buildWhatsappUrl(
-                business.whatsapp_number,
-                `Halo ${business.business_name || 'HomeCare Massage'}, saya ingin konsultasi mengenai layanan pijat.`
-              )}
+              href={whatsappConsultUrl}
               target="_blank"
               rel="noreferrer"
               className="inline-flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-2xl bg-emerald-700 px-3.5 text-xs font-semibold text-white hover:bg-emerald-800"
@@ -281,6 +289,19 @@ export default function App() {
               <WhatsappIcon className="h-4 w-4" />
               Konsultasi WA
             </a>
+          ) : (
+            <button
+              type="button"
+              onClick={() =>
+                setWaNotice(
+                  'Nomor WhatsApp terapis belum diisi di Aplikasi Admin → Pengaturan.'
+                )
+              }
+              className="inline-flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-2xl bg-emerald-700 px-3.5 text-xs font-semibold text-white hover:bg-emerald-800"
+            >
+              <WhatsappIcon className="h-4 w-4" />
+              Konsultasi WA
+            </button>
           )}
         </div>
       </header>
@@ -734,12 +755,24 @@ export default function App() {
         )}
       </main>
 
-      {business?.whatsapp_number && (
+      {waNotice && (
+        <div className="fixed bottom-20 right-5 z-50 max-w-xs rounded-2xl border border-amber-200 bg-white p-3.5 text-xs text-brown-800 shadow-xl">
+          <div className="flex items-start justify-between gap-2">
+            <p className="leading-relaxed">{waNotice}</p>
+            <button
+              type="button"
+              onClick={() => setWaNotice(null)}
+              className="shrink-0 font-bold text-brown-500 hover:text-brown-800"
+            >
+              Tutup
+            </button>
+          </div>
+        </div>
+      )}
+
+      {whatsappConsultUrl ? (
         <a
-          href={buildWhatsappUrl(
-            business.whatsapp_number,
-            `Halo ${business.business_name || 'HomeCare Massage'}, saya ingin konsultasi mengenai layanan pijat homecare.`
-          )}
+          href={whatsappConsultUrl}
           target="_blank"
           rel="noreferrer"
           aria-label="Konsultasi via WhatsApp"
@@ -748,6 +781,20 @@ export default function App() {
           <WhatsappIcon className="h-5 w-5" />
           <span>Konsultasi</span>
         </a>
+      ) : (
+        <button
+          type="button"
+          onClick={() =>
+            setWaNotice(
+              'Nomor WhatsApp terapis belum diisi di Aplikasi Admin → Pengaturan.'
+            )
+          }
+          aria-label="Konsultasi via WhatsApp"
+          className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 rounded-full bg-emerald-600 px-4 py-3 text-sm font-bold text-white shadow-lg transition-transform hover:scale-[1.02] hover:bg-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+        >
+          <WhatsappIcon className="h-5 w-5" />
+          <span>Konsultasi</span>
+        </button>
       )}
     </div>
   );
