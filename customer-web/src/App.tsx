@@ -65,7 +65,6 @@ export default function App() {
   const [longitude, setLongitude] = useState<number | null>(null);
   const [locatingGps, setLocatingGps] = useState(false);
   const [gpsError, setGpsError] = useState<string | null>(null);
-  const [manualCoordInput, setManualCoordInput] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -149,9 +148,9 @@ export default function App() {
     business?.booking_buffer_minutes,
   ]);
 
-  const handleGetGpsLocation = () => {
-    if (!navigator.geolocation) {
-      setGpsError('Browser Anda tidak mendukung GPS.');
+  const handleGetGpsLocation = useCallback(() => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGpsError('Browser Anda tidak mendukung GPS otomatis.');
       return;
     }
     setLocatingGps(true);
@@ -164,51 +163,44 @@ export default function App() {
         setLongitude(lng);
         setLocatingGps(false);
 
-        if (!customerAddress.trim()) {
-          try {
-            const resp = await fetch(
-              `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`,
-              { headers: { 'Accept-Language': 'id' } }
-            );
-            if (resp.ok) {
-              const json = (await resp.json()) as { display_name?: string };
-              if (json.display_name) {
-                setCustomerAddress(json.display_name);
-              }
+        try {
+          const resp = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`,
+            { headers: { 'Accept-Language': 'id' } }
+          );
+          if (resp.ok) {
+            const json = (await resp.json()) as { display_name?: string };
+            if (json.display_name) {
+              setCustomerAddress((prev) => (prev.trim() ? prev : json.display_name!));
             }
-          } catch {
-            // Abaikan jika reverse geocoding tidak terjangkau
           }
+        } catch {
+          // Abaikan jika reverse geocoding tidak terjangkau
         }
       },
-      () => {
-        setGpsError('Gagal mengakses GPS. Pastikan izin lokasi browser diizinkan.');
+      (err) => {
+        if (err.code === err.PERMISSION_DENIED) {
+          setGpsError(
+            'Izin GPS belum aktif atau ditolak browser. Aktifkan izin lokasi lalu klik tombol "Aktifkan GPS".'
+          );
+        } else if (err.code === err.POSITION_UNAVAILABLE) {
+          setGpsError(
+            'GPS perangkat belum aktif atau sinyal tidak terjangkau. Nyalakan GPS lalu klik "Aktifkan GPS".'
+          );
+        } else {
+          setGpsError(
+            'Gagal mengambil GPS otomatis (timeout). Pastikan GPS aktif lalu klik "Aktifkan GPS".'
+          );
+        }
         setLocatingGps(false);
       },
-      { enableHighAccuracy: true, timeout: 12000 }
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 }
     );
-  };
+  }, []);
 
-  const handleApplyManualLocation = () => {
-    const raw = manualCoordInput.trim();
-    if (!raw) return;
-    // Cocokkan pola @lat,lng | ?q=lat,lng | ll=lat,lng | lat, lng
-    const match = raw.match(/(-?\d{1,2}\.\d{3,})\s*[,\s]\s*(-?\d{1,3}\.\d{3,})/);
-    if (!match) {
-      setGpsError('Format koordinat/link Maps tidak dikenali. Contoh: -6.2088, 106.8456');
-      return;
-    }
-    const lat = Number(match[1]);
-    const lng = Number(match[2]);
-    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) {
-      setGpsError('Nilai koordinat di luar jangkauan valid.');
-      return;
-    }
-    setLatitude(lat);
-    setLongitude(lng);
-    setGpsError(null);
-    setManualCoordInput('');
-  };
+  useEffect(() => {
+    handleGetGpsLocation();
+  }, [handleGetGpsLocation]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -225,7 +217,7 @@ export default function App() {
       return;
     }
     if (latitude === null || longitude === null) {
-      setSubmitError('Titik lokasi GPS wajib diambil terlebih dahulu sebelum mengirim pesanan.');
+      setSubmitError('Titik lokasi GPS wajib aktif terlebih dahulu. Klik tombol Aktifkan GPS.');
       return;
     }
 
@@ -619,31 +611,34 @@ export default function App() {
                     ) : (
                       <LocateFixed className="h-4 w-4" />
                     )}
-                    {latitude !== null ? 'Perbarui GPS' : 'Ambil GPS'}
+                    {locatingGps
+                      ? 'Mendeteksi...'
+                      : latitude !== null
+                      ? 'Perbarui GPS'
+                      : 'Aktifkan GPS'}
                   </button>
                 </div>
 
-                {latitude === null && (
-                  <div className="flex gap-2 pt-1">
-                    <input
-                      type="text"
-                      value={manualCoordInput}
-                      onChange={(e) => setManualCoordInput(e.target.value)}
-                      placeholder="Atau tempel link Google Maps / koordinat"
-                      className="min-h-[40px] flex-1 rounded-xl border border-beige-300 bg-white px-3 text-xs text-brown-900"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleApplyManualLocation}
-                      className="min-h-[40px] rounded-xl border border-beige-300 bg-white px-3 text-xs font-semibold text-brown-800 hover:bg-cream-50"
-                    >
-                      Pakai
-                    </button>
-                  </div>
+                {locatingGps && latitude === null && (
+                  <p className="inline-flex items-center gap-1.5 text-xs font-medium text-brown-700">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Sedang mengambil titik lokasi GPS Anda secara otomatis...
+                  </p>
                 )}
 
                 {gpsError && (
-                  <p className="text-xs font-medium text-red-700">{gpsError}</p>
+                  <div className="space-y-2 rounded-xl border border-red-200 bg-red-50 p-3">
+                    <p className="text-xs font-medium text-red-700">{gpsError}</p>
+                    <button
+                      type="button"
+                      onClick={handleGetGpsLocation}
+                      disabled={locatingGps}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-red-700 px-3.5 text-xs font-semibold text-white hover:bg-red-800 disabled:opacity-50"
+                    >
+                      <LocateFixed className="h-3.5 w-3.5" />
+                      Klik untuk Mengaktifkan GPS
+                    </button>
+                  </div>
                 )}
 
                 {latitude !== null && longitude !== null && (
