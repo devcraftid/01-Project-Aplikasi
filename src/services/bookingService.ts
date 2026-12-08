@@ -180,4 +180,83 @@ export const bookingService = {
     if (error) throw new Error(error.message);
     return data as Booking;
   },
+
+  async updateBooking(
+    bookingId: string,
+    input: {
+      customer_name: string;
+      customer_whatsapp: string;
+      customer_address: string;
+      customer_notes: string;
+      customer_latitude?: number | null;
+      customer_longitude?: number | null;
+      service_id: string | null;
+      service_name: string;
+      service_price: number;
+      service_duration_minutes: number;
+      booking_date: string;
+      start_time: string;
+      status: BookingStatus;
+      payment_method: PaymentMethod;
+    }
+  ): Promise<Booking> {
+    const sb = requireSupabase();
+    const startWithSec = toTimeWithSeconds(input.start_time);
+    const endWithSec = addMinutesToTime(input.start_time, input.service_duration_minutes);
+
+    if (['confirmed', 'on_the_way', 'in_progress'].includes(input.status)) {
+      const conflict = await this.checkConflict(
+        input.booking_date,
+        startWithSec,
+        endWithSec,
+        bookingId
+      );
+      if (conflict.conflict) {
+        throw new Error(conflict.reason || 'Jadwal bentrok dengan jadwal lain.');
+      }
+    }
+
+    const { data, error } = await sb
+      .from('bookings')
+      .update({
+        customer_name: input.customer_name.trim(),
+        customer_whatsapp: input.customer_whatsapp.trim(),
+        customer_address: input.customer_address.trim(),
+        customer_notes: input.customer_notes.trim(),
+        customer_latitude: input.customer_latitude ?? null,
+        customer_longitude: input.customer_longitude ?? null,
+        service_id: input.service_id,
+        service_name: input.service_name,
+        service_price: input.service_price,
+        service_duration_minutes: input.service_duration_minutes,
+        booking_date: input.booking_date,
+        start_time: startWithSec,
+        end_time: endWithSec,
+        status: input.status,
+      })
+      .eq('id', bookingId)
+      .select('*, transaction:transactions(*)')
+      .single();
+
+    if (error) throw new Error(`Gagal memperbarui pesanan: ${error.message}`);
+
+    const updated = data as Booking;
+    if (updated.transaction) {
+      await sb
+        .from('transactions')
+        .update({
+          amount: updated.service_price,
+          payment_method: input.payment_method,
+        })
+        .eq('id', updated.transaction.id);
+    }
+
+    return updated;
+  },
+
+  async deleteBooking(bookingId: string): Promise<void> {
+    const sb = requireSupabase();
+    const { error } = await sb.from('bookings').delete().eq('id', bookingId);
+    if (error) throw new Error(`Gagal menghapus pesanan: ${error.message}`);
+  },
 };

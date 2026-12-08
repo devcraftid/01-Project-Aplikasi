@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ClipboardList, Plus, Search } from 'lucide-react';
 import { BookingCard } from '../components/bookings/BookingCard';
 import { CreateBookingModal } from '../components/bookings/CreateBookingModal';
+import { ActionSheetModal } from '../components/ui/ActionSheetModal';
 import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
 import { ErrorState } from '../components/ui/ErrorState';
@@ -12,6 +13,7 @@ import { bookingService, type CreateBookingInput } from '../services/bookingServ
 import { scheduleService } from '../services/scheduleService';
 import { serviceCatalogService } from '../services/serviceCatalogService';
 import { settingsService } from '../services/settingsService';
+import { transactionService } from '../services/transactionService';
 import type { Booking } from '../types/database';
 
 type FilterTab = 'all' | 'pending' | 'active' | 'completed' | 'closed';
@@ -39,6 +41,8 @@ export function BookingsPage({
   const [filter, setFilter] = useState<FilterTab>('all');
   const [query, setQuery] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
+  const [editingBooking, setEditingBooking] = useState<Booking | null>(null);
+  const [actionBooking, setActionBooking] = useState<Booking | null>(null);
 
   const fetcher = useCallback(async () => {
     const [bookings, services, operatingHours, holidays, breakTimes, settings] =
@@ -94,10 +98,39 @@ export function BookingsPage({
     });
   }, [data?.bookings, filter, query]);
 
-  const handleCreate = async (input: CreateBookingInput) => {
-    await bookingService.createBooking(input);
-    showToast('Pesanan berhasil disimpan.', 'success');
-    await refresh();
+  const handleSaveBooking = async (
+    input: CreateBookingInput,
+    existingBooking?: Booking | null
+  ) => {
+    if (existingBooking) {
+      await bookingService.updateBooking(existingBooking.id, input);
+      showToast('Pesanan berhasil diperbarui.', 'success');
+    } else {
+      await bookingService.createBooking(input);
+      showToast('Pesanan berhasil disimpan.', 'success');
+    }
+    await silentRefresh();
+    onMutated();
+  };
+
+  const handleDeleteBooking = async (bookingId: string) => {
+    await bookingService.deleteBooking(bookingId);
+    showToast('Pesanan berhasil dihapus.', 'success');
+    await silentRefresh();
+    onMutated();
+  };
+
+  const handleMarkPaidBooking = async (booking: Booking) => {
+    if (!booking.transaction) return;
+    await transactionService.updateTransaction(booking.transaction.id, {
+      amount: booking.transaction.amount,
+      payment_method: booking.transaction.payment_method,
+      payment_status: 'paid',
+      notes: booking.transaction.notes || '',
+      existing_paid_at: booking.transaction.paid_at,
+    });
+    showToast('Pembayaran ditandai Lunas.', 'success');
+    await silentRefresh();
     onMutated();
   };
 
@@ -115,12 +148,15 @@ export function BookingsPage({
         <div>
           <h2 className="text-xl font-bold text-brown-900">Pesanan Pelanggan</h2>
           <p className="text-xs text-brown-500">
-            Kelola konfirmasi, alamat, dan status layanan
+            Kelola konfirmasi & status • Tekan lama untuk edit/hapus
           </p>
         </div>
         <Button
           size="sm"
-          onClick={() => setCreateOpen(true)}
+          onClick={() => {
+            setEditingBooking(null);
+            setCreateOpen(true);
+          }}
           icon={<Plus className="h-4 w-4" />}
         >
           Tambah
@@ -178,6 +214,7 @@ export function BookingsPage({
               key={booking.id}
               booking={booking}
               onSelect={onSelectBooking}
+              onLongPress={setActionBooking}
             />
           ))}
         </div>
@@ -186,16 +223,45 @@ export function BookingsPage({
       {data && (
         <CreateBookingModal
           open={createOpen}
-          onClose={() => setCreateOpen(false)}
+          initialBooking={editingBooking}
+          onClose={() => {
+            setCreateOpen(false);
+            setEditingBooking(null);
+          }}
           services={data.services}
           operatingHours={data.operatingHours}
           holidays={data.holidays}
           breakTimes={data.breakTimes}
           bookings={data.bookings}
           bufferMinutes={data.bufferMinutes}
-          onSubmit={handleCreate}
+          onSubmit={handleSaveBooking}
         />
       )}
+
+      <ActionSheetModal
+        open={Boolean(actionBooking)}
+        title={actionBooking ? `${actionBooking.customer_name} • ${actionBooking.booking_code}` : ''}
+        subtitle={actionBooking?.service_name}
+        onClose={() => setActionBooking(null)}
+        onView={() => {
+          if (actionBooking) onSelectBooking(actionBooking);
+        }}
+        onEdit={() => {
+          if (actionBooking) {
+            setEditingBooking(actionBooking);
+            setCreateOpen(true);
+          }
+        }}
+        onMarkPaid={
+          actionBooking?.transaction && actionBooking.transaction.payment_status !== 'paid'
+            ? () => handleMarkPaidBooking(actionBooking)
+            : undefined
+        }
+        onDelete={async () => {
+          if (actionBooking) await handleDeleteBooking(actionBooking.id);
+        }}
+        deleteLabel="Hapus Pesanan"
+      />
     </div>
   );
 }

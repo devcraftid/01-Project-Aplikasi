@@ -11,11 +11,16 @@ import { Card } from '../ui/Card';
 interface BookingCardProps {
   booking: Booking;
   onSelect: (booking: Booking) => void;
+  onLongPress?: (booking: Booking) => void;
 }
 
-export function BookingCard({ booking, onSelect }: BookingCardProps) {
+export function BookingCard({ booking, onSelect, onLongPress }: BookingCardProps) {
   return (
-    <Card onClick={() => onSelect(booking)} className="space-y-3">
+    <Card
+      onClick={() => onSelect(booking)}
+      onLongPress={onLongPress ? () => onLongPress(booking) : undefined}
+      className="space-y-3"
+    >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-2">

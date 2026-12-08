@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, LocateFixed } from 'lucide-react';
 import type {
   Booking,
@@ -12,6 +12,7 @@ import type { CreateBookingInput } from '../../services/bookingService';
 import {
   addMinutesToTime,
   formatRupiah,
+  formatTimeShort,
   getTodayDateString,
   toTimeWithSeconds,
 } from '../../utils/format';
@@ -22,6 +23,7 @@ import { Modal } from '../ui/Modal';
 
 interface CreateBookingModalProps {
   open: boolean;
+  initialBooking?: Booking | null;
   onClose: () => void;
   services: ServiceItem[];
   operatingHours: OperatingHour[];
@@ -29,11 +31,12 @@ interface CreateBookingModalProps {
   breakTimes: BreakTime[];
   bookings: Booking[];
   bufferMinutes: number;
-  onSubmit: (input: CreateBookingInput) => Promise<void>;
+  onSubmit: (input: CreateBookingInput, existingBooking?: Booking | null) => Promise<void>;
 }
 
 export function CreateBookingModal({
   open,
+  initialBooking = null,
   onClose,
   services,
   operatingHours,
@@ -59,6 +62,36 @@ export function CreateBookingModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!open) return;
+    if (initialBooking) {
+      setServiceId(initialBooking.service_id || activeServices[0]?.id || '');
+      setCustomerName(initialBooking.customer_name);
+      setCustomerWhatsapp(initialBooking.customer_whatsapp);
+      setCustomerAddress(initialBooking.customer_address);
+      setCustomerNotes(initialBooking.customer_notes || '');
+      setLatitude(initialBooking.customer_latitude);
+      setLongitude(initialBooking.customer_longitude);
+      setBookingDate(initialBooking.booking_date);
+      setStartTime(formatTimeShort(initialBooking.start_time));
+      setStatus(initialBooking.status === 'pending' ? 'pending' : 'confirmed');
+      setPaymentMethod(initialBooking.transaction?.payment_method || 'cash');
+    } else {
+      setServiceId(activeServices[0]?.id || '');
+      setCustomerName('');
+      setCustomerWhatsapp('');
+      setCustomerAddress('');
+      setCustomerNotes('');
+      setLatitude(null);
+      setLongitude(null);
+      setBookingDate(getTodayDateString());
+      setStartTime('10:00');
+      setStatus('confirmed');
+      setPaymentMethod('cash');
+    }
+    setError(null);
+  }, [open, initialBooking, activeServices]);
+
   const selectedService =
     activeServices.find((s) => s.id === serviceId) ?? activeServices[0] ?? null;
 
@@ -71,6 +104,7 @@ export function CreateBookingModal({
       bookingDate,
       startTime: toTimeWithSeconds(startTime),
       endTime,
+      excludeBookingId: initialBooking?.id,
       operatingHours,
       holidays,
       breakTimes,
@@ -81,6 +115,7 @@ export function CreateBookingModal({
     selectedService,
     bookingDate,
     startTime,
+    initialBooking?.id,
     operatingHours,
     holidays,
     breakTimes,
@@ -110,7 +145,7 @@ export function CreateBookingModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedService) {
+    if (!selectedService && !initialBooking) {
       setError('Tambahkan layanan terlebih dahulu di menu Layanan.');
       return;
     }
@@ -123,31 +158,33 @@ export function CreateBookingModal({
       return;
     }
 
+    const svcName = selectedService?.name || initialBooking?.service_name || 'Layanan';
+    const svcPrice = selectedService?.price ?? initialBooking?.service_price ?? 0;
+    const svcDuration =
+      selectedService?.duration_minutes ?? initialBooking?.service_duration_minutes ?? 60;
+
     setSubmitting(true);
     setError(null);
     try {
-      await onSubmit({
-        customer_name: customerName,
-        customer_whatsapp: customerWhatsapp,
-        customer_address: customerAddress,
-        customer_notes: customerNotes,
-        customer_latitude: latitude,
-        customer_longitude: longitude,
-        service_id: selectedService.id,
-        service_name: selectedService.name,
-        service_price: selectedService.price,
-        service_duration_minutes: selectedService.duration_minutes,
-        booking_date: bookingDate,
-        start_time: startTime,
-        status,
-        payment_method: paymentMethod,
-      });
-      setCustomerName('');
-      setCustomerWhatsapp('');
-      setCustomerAddress('');
-      setCustomerNotes('');
-      setLatitude(null);
-      setLongitude(null);
+      await onSubmit(
+        {
+          customer_name: customerName,
+          customer_whatsapp: customerWhatsapp,
+          customer_address: customerAddress,
+          customer_notes: customerNotes,
+          customer_latitude: latitude,
+          customer_longitude: longitude,
+          service_id: selectedService?.id ?? initialBooking?.service_id ?? null,
+          service_name: svcName,
+          service_price: svcPrice,
+          service_duration_minutes: svcDuration,
+          booking_date: bookingDate,
+          start_time: startTime,
+          status,
+          payment_method: paymentMethod,
+        },
+        initialBooking
+      );
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal menyimpan pesanan.');
@@ -160,10 +197,10 @@ export function CreateBookingModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="Tambah Pesanan Baru"
-      subtitle="Catat booking pelanggan dengan pengecekan bentrok otomatis"
+      title={initialBooking ? `Edit Pesanan ${initialBooking.booking_code}` : 'Tambah Pesanan Baru'}
+      subtitle="Catat & perbarui booking pelanggan dengan pengecekan bentrok otomatis"
     >
-      {activeServices.length === 0 ? (
+      {activeServices.length === 0 && !initialBooking ? (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
           Belum ada layanan aktif. Silakan tambah layanan terlebih dahulu pada tab{' '}
           <strong>Layanan</strong>.
@@ -176,17 +213,19 @@ export function CreateBookingModal({
             </div>
           )}
 
-          <Select
-            label="Pilih Layanan"
-            value={selectedService?.id ?? ''}
-            onChange={(e) => setServiceId(e.target.value)}
-          >
-            {activeServices.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name} ({s.duration_minutes} mnt • {formatRupiah(s.price)})
-              </option>
-            ))}
-          </Select>
+          {activeServices.length > 0 && (
+            <Select
+              label="Pilih Layanan"
+              value={selectedService?.id ?? ''}
+              onChange={(e) => setServiceId(e.target.value)}
+            >
+              {activeServices.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} ({s.duration_minutes} mnt • {formatRupiah(s.price)})
+                </option>
+              ))}
+            </Select>
+          )}
 
           <div className="grid grid-cols-2 gap-3">
             <Input
@@ -269,11 +308,11 @@ export function CreateBookingModal({
 
           <div className="grid grid-cols-2 gap-3">
             <Select
-              label="Status Awal"
+              label="Status"
               value={status}
               onChange={(e) => setStatus(e.target.value as 'confirmed' | 'pending')}
             >
-              <option value="confirmed">Langsung Dikonfirmasi</option>
+              <option value="confirmed">Dikonfirmasi</option>
               <option value="pending">Menunggu Konfirmasi</option>
             </Select>
 
@@ -293,7 +332,7 @@ export function CreateBookingModal({
             loading={submitting}
             disabled={status === 'confirmed' && conflictCheck.conflict}
           >
-            Simpan Pesanan
+            {initialBooking ? 'Simpan Perubahan' : 'Simpan Pesanan'}
           </Button>
         </form>
       )}

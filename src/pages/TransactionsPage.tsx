@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Banknote, CreditCard, Plus, Wallet } from 'lucide-react';
 import { TransactionModal } from '../components/transactions/TransactionModal';
+import { ActionSheetModal } from '../components/ui/ActionSheetModal';
 import { PaymentStatusBadge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -14,7 +15,9 @@ import type { PaymentMethod, PaymentStatus, Transaction } from '../types/databas
 import {
   formatDateTimeIndo,
   formatRupiah,
+  getTodayDateString,
   PAYMENT_METHOD_LABEL,
+  toLocalDateString,
 } from '../utils/format';
 
 interface TransactionsPageProps {
@@ -28,6 +31,7 @@ export function TransactionsPage({ refreshSignal, onMutated }: TransactionsPageP
   const [methodFilter, setMethodFilter] = useState<'all' | PaymentMethod>('all');
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const [actionTx, setActionTx] = useState<Transaction | null>(null);
 
   const fetcher = useCallback(() => transactionService.listTransactions(), []);
   const { data, loading, error, refresh, silentRefresh } = useAsyncData(fetcher);
@@ -40,7 +44,12 @@ export function TransactionsPage({ refreshSignal, onMutated }: TransactionsPageP
 
   const summary = useMemo(() => {
     const list = data ?? [];
+    const today = getTodayDateString();
+    const monthStart = `${today.slice(0, 7)}-01`;
+
     let paidTotal = 0;
+    let todayPaid = 0;
+    let monthPaid = 0;
     let pendingTotal = 0;
     let cashTotal = 0;
     let transferTotal = 0;
@@ -51,12 +60,15 @@ export function TransactionsPage({ refreshSignal, onMutated }: TransactionsPageP
         paidTotal += amt;
         if (tx.payment_method === 'cash') cashTotal += amt;
         if (tx.payment_method === 'transfer') transferTotal += amt;
+        const dateRef = toLocalDateString(tx.paid_at || tx.created_at || '');
+        if (dateRef === today) todayPaid += amt;
+        if (dateRef >= monthStart) monthPaid += amt;
       } else if (tx.payment_status === 'pending') {
         pendingTotal += amt;
       }
     }
 
-    return { paidTotal, pendingTotal, cashTotal, transferTotal };
+    return { paidTotal, todayPaid, monthPaid, pendingTotal, cashTotal, transferTotal };
   }, [data]);
 
   const filteredList = useMemo(() => {
@@ -73,6 +85,7 @@ export function TransactionsPage({ refreshSignal, onMutated }: TransactionsPageP
       payment_method: PaymentMethod;
       payment_status: PaymentStatus;
       notes: string;
+      existing_paid_at?: string | null;
     },
     existingId?: string
   ) => {
@@ -83,7 +96,27 @@ export function TransactionsPage({ refreshSignal, onMutated }: TransactionsPageP
       await transactionService.createStandaloneTransaction(payload);
       showToast('Transaksi baru dicatat.', 'success');
     }
-    await refresh();
+    await silentRefresh();
+    onMutated();
+  };
+
+  const handleDelete = async (id: string) => {
+    await transactionService.deleteTransaction(id);
+    showToast('Transaksi berhasil dihapus.', 'success');
+    await silentRefresh();
+    onMutated();
+  };
+
+  const handleMarkPaid = async (tx: Transaction) => {
+    await transactionService.updateTransaction(tx.id, {
+      amount: tx.amount,
+      payment_method: tx.payment_method,
+      payment_status: 'paid',
+      notes: tx.notes || '',
+      existing_paid_at: tx.paid_at,
+    });
+    showToast('Pembayaran ditandai Lunas.', 'success');
+    await silentRefresh();
     onMutated();
   };
 
@@ -100,7 +133,9 @@ export function TransactionsPage({ refreshSignal, onMutated }: TransactionsPageP
       <div className="flex items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold text-brown-900">Transaksi & Pendapatan</h2>
-          <p className="text-xs text-brown-500">Pembayaran tunai dan transfer pelanggan</p>
+          <p className="text-xs text-brown-500">
+            Pembayaran tunai & transfer • Tekan lama data untuk hapus
+          </p>
         </div>
         <Button
           size="sm"
@@ -116,8 +151,16 @@ export function TransactionsPage({ refreshSignal, onMutated }: TransactionsPageP
 
       {/* Ringkasan Pendapatan */}
       <Card className="border-brown-700 bg-brown-700 text-white">
-        <p className="text-xs font-semibold text-beige-200">Total Pendapatan Lunas</p>
-        <p className="mt-1 text-2xl font-bold">{formatRupiah(summary.paidTotal)}</p>
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <p className="text-xs font-semibold text-beige-200">Total Pendapatan Lunas</p>
+            <p className="mt-1 text-2xl font-bold">{formatRupiah(summary.paidTotal)}</p>
+          </div>
+          <div className="text-right text-[11px]">
+            <p className="text-beige-300">Hari Ini: {formatRupiah(summary.todayPaid)}</p>
+            <p className="text-beige-300">Bulan Ini: {formatRupiah(summary.monthPaid)}</p>
+          </div>
+        </div>
         <div className="mt-3 grid grid-cols-3 gap-2 border-t border-brown-600 pt-2.5 text-xs">
           <div>
             <p className="text-beige-300">Tunai</p>
@@ -196,6 +239,7 @@ export function TransactionsPage({ refreshSignal, onMutated }: TransactionsPageP
                 setEditingTx(tx);
                 setModalOpen(true);
               }}
+              onLongPress={() => setActionTx(tx)}
               className="space-y-2"
             >
               <div className="flex items-start justify-between gap-2">
@@ -241,6 +285,33 @@ export function TransactionsPage({ refreshSignal, onMutated }: TransactionsPageP
         transaction={editingTx}
         onClose={() => setModalOpen(false)}
         onSave={handleSave}
+        onDelete={handleDelete}
+      />
+
+      <ActionSheetModal
+        open={Boolean(actionTx)}
+        title={
+          actionTx?.booking
+            ? `${actionTx.booking.customer_name} • ${actionTx.booking.booking_code}`
+            : 'Transaksi Langsung'
+        }
+        subtitle={actionTx ? formatRupiah(actionTx.amount) : undefined}
+        onClose={() => setActionTx(null)}
+        onEdit={() => {
+          if (actionTx) {
+            setEditingTx(actionTx);
+            setModalOpen(true);
+          }
+        }}
+        onMarkPaid={
+          actionTx && actionTx.payment_status !== 'paid'
+            ? () => handleMarkPaid(actionTx)
+            : undefined
+        }
+        onDelete={async () => {
+          if (actionTx) await handleDelete(actionTx.id);
+        }}
+        deleteLabel="Hapus Transaksi"
       />
     </div>
   );

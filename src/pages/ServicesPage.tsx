@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { Clock, Edit3, HandHeart, Plus, Trash2 } from 'lucide-react';
 import { ServiceFormModal } from '../components/services/ServiceFormModal';
+import { ActionSheetModal } from '../components/ui/ActionSheetModal';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -20,6 +21,7 @@ export function ServicesPage() {
   const [formOpen, setFormOpen] = useState(false);
   const [editingService, setEditingService] = useState<ServiceItem | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [actionService, setActionService] = useState<ServiceItem | null>(null);
 
   const fetcher = useCallback(() => serviceCatalogService.listServices(), []);
   const { data, loading, error, refresh } = useAsyncData(fetcher);
@@ -103,7 +105,11 @@ export function ServicesPage() {
       ) : (
         <div className="space-y-3">
           {services.map((service) => (
-            <Card key={service.id} className="space-y-3">
+            <Card
+              key={service.id}
+              onLongPress={() => setActionService(service)}
+              className="space-y-3"
+            >
               <div className="flex gap-3.5">
                 {service.image_url ? (
                   <img
@@ -180,6 +186,27 @@ export function ServicesPage() {
         initialService={editingService}
         onClose={() => setFormOpen(false)}
         onSave={handleSave}
+      />
+
+      <ActionSheetModal
+        open={Boolean(actionService)}
+        title={actionService?.name || ''}
+        subtitle={actionService ? formatRupiah(actionService.price) : undefined}
+        onClose={() => setActionService(null)}
+        onEdit={() => {
+          if (actionService) {
+            setEditingService(actionService);
+            setFormOpen(true);
+          }
+        }}
+        onDelete={async () => {
+          if (actionService) {
+            await serviceCatalogService.deleteService(actionService.id);
+            showToast('Layanan berhasil dihapus.', 'success');
+            await refresh();
+          }
+        }}
+        deleteLabel="Hapus Layanan"
       />
     </div>
   );

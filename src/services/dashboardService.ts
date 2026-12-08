@@ -1,6 +1,6 @@
 import { requireSupabase } from '../config/supabase';
 import type { Booking } from '../types/database';
-import { getTodayDateString } from '../utils/format';
+import { getTodayDateString, toLocalDateString } from '../utils/format';
 
 export interface DashboardSummary {
   todayBookings: Booking[];
@@ -70,7 +70,7 @@ export const dashboardService = {
     for (const tx of paidTxRes.data ?? []) {
       const amount = Number(tx.amount) || 0;
       totalRevenue += amount;
-      const dateRef = (tx.paid_at || tx.created_at || '').slice(0, 10);
+      const dateRef = toLocalDateString(tx.paid_at || tx.created_at || '');
       if (dateRef === today) todayRevenue += amount;
       if (dateRef >= monthStart) monthRevenue += amount;
     }

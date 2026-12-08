@@ -22,10 +22,14 @@ export const transactionService = {
       payment_method: PaymentMethod;
       payment_status: PaymentStatus;
       notes: string;
+      existing_paid_at?: string | null;
     }
   ): Promise<Transaction> {
     const sb = requireSupabase();
-    const paid_at = payload.payment_status === 'paid' ? new Date().toISOString() : null;
+    const paid_at =
+      payload.payment_status === 'paid'
+        ? payload.existing_paid_at || new Date().toISOString()
+        : null;
 
     const { data, error } = await sb
       .from('transactions')
@@ -72,5 +76,11 @@ export const transactionService = {
 
     if (error) throw new Error(`Gagal mencatat transaksi: ${error.message}`);
     return data as Transaction;
+  },
+
+  async deleteTransaction(id: string): Promise<void> {
+    const sb = requireSupabase();
+    const { error } = await sb.from('transactions').delete().eq('id', id);
+    if (error) throw new Error(`Gagal menghapus transaksi: ${error.message}`);
   },
 };

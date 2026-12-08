@@ -7,6 +7,7 @@ import {
   MessageCircle,
   Navigation,
   Phone,
+  Trash2,
   User,
   Wallet,
   XCircle,
@@ -32,6 +33,8 @@ interface BookingDetailModalProps {
   onAccept: (booking: Booking) => Promise<void>;
   onReject: (bookingId: string, reason: string) => Promise<void>;
   onChangeStatus: (bookingId: string, status: BookingStatus) => Promise<void>;
+  onDelete?: (bookingId: string) => Promise<void>;
+  onMarkPaid?: (booking: Booking) => Promise<void>;
   onOpenPayment?: (booking: Booking) => void;
 }
 
@@ -41,10 +44,13 @@ export function BookingDetailModal({
   onAccept,
   onReject,
   onChangeStatus,
+  onDelete,
+  onMarkPaid,
   onOpenPayment,
 }: BookingDetailModalProps) {
   const [busy, setBusy] = useState(false);
   const [rejectMode, setRejectMode] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
 
@@ -100,11 +106,41 @@ export function BookingDetailModal({
     }
   };
 
+  const handleDelete = async () => {
+    if (!onDelete) return;
+    setBusy(true);
+    setLocalError(null);
+    try {
+      await onDelete(booking.id);
+      setConfirmDelete(false);
+      onClose();
+    } catch (err) {
+      setLocalError(err instanceof Error ? err.message : 'Gagal menghapus pesanan.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleMarkPaid = async () => {
+    if (!onMarkPaid) return;
+    setBusy(true);
+    setLocalError(null);
+    try {
+      await onMarkPaid(booking);
+      onClose();
+    } catch (err) {
+      setLocalError(err instanceof Error ? err.message : 'Gagal menandai lunas.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <Modal
       open={Boolean(booking)}
       onClose={() => {
         setRejectMode(false);
+        setConfirmDelete(false);
         setLocalError(null);
         onClose();
       }}
@@ -339,17 +375,66 @@ export function BookingDetailModal({
         )}
 
         {booking.transaction && onOpenPayment && booking.status !== 'rejected' && (
+          <div className="space-y-2">
+            {booking.transaction.payment_status !== 'paid' && onMarkPaid && (
+              <Button
+                variant="success"
+                fullWidth
+                loading={busy}
+                onClick={handleMarkPaid}
+                icon={<Check className="h-4 w-4" />}
+              >
+                Tandai Lunas ({formatRupiah(booking.transaction.amount)})
+              </Button>
+            )}
+            <Button
+              variant="secondary"
+              fullWidth
+              disabled={busy}
+              onClick={() => {
+                onClose();
+                onOpenPayment(booking);
+              }}
+              icon={<Wallet className="h-4 w-4" />}
+            >
+              Kelola Pembayaran ({formatRupiah(booking.transaction.amount)})
+            </Button>
+          </div>
+        )}
+
+        {onDelete && !confirmDelete && (
           <Button
-            variant="secondary"
+            variant="outline"
             fullWidth
-            onClick={() => {
-              onClose();
-              onOpenPayment(booking);
-            }}
-            icon={<Wallet className="h-4 w-4" />}
+            disabled={busy}
+            onClick={() => setConfirmDelete(true)}
+            className="border-red-200 text-red-700 hover:bg-red-50"
+            icon={<Trash2 className="h-4 w-4" />}
           >
-            Kelola Pembayaran ({formatRupiah(booking.transaction.amount)})
+            Hapus Pesanan
           </Button>
+        )}
+
+        {confirmDelete && (
+          <div className="space-y-2.5 rounded-2xl border border-red-200 bg-red-50 p-3.5">
+            <p className="text-xs font-semibold text-red-900">
+              Yakin ingin menghapus pesanan {booking.booking_code}? Transaksi terkait juga akan
+              dihapus.
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setConfirmDelete(false)}
+                disabled={busy}
+              >
+                Batal
+              </Button>
+              <Button variant="danger" size="sm" loading={busy} onClick={handleDelete}>
+                Ya, Hapus
+              </Button>
+            </div>
+          </div>
         )}
       </div>
     </Modal>

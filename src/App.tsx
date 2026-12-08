@@ -146,12 +146,32 @@ function AdminWorkspace() {
     triggerRefresh();
   };
 
+  const handleDeleteBooking = async (bookingId: string) => {
+    await bookingService.deleteBooking(bookingId);
+    showToast('Pesanan berhasil dihapus.', 'success');
+    triggerRefresh();
+  };
+
+  const handleMarkPaidBooking = async (booking: Booking) => {
+    if (!booking.transaction) return;
+    await transactionService.updateTransaction(booking.transaction.id, {
+      amount: booking.transaction.amount,
+      payment_method: booking.transaction.payment_method,
+      payment_status: 'paid',
+      notes: booking.transaction.notes || '',
+      existing_paid_at: booking.transaction.paid_at,
+    });
+    showToast('Pembayaran ditandai Lunas.', 'success');
+    triggerRefresh();
+  };
+
   const handleSaveTransaction = async (
     payload: {
       amount: number;
       payment_method: PaymentMethod;
       payment_status: PaymentStatus;
       notes: string;
+      existing_paid_at?: string | null;
     },
     existingId?: string
   ) => {
@@ -160,6 +180,12 @@ function AdminWorkspace() {
       showToast('Status pembayaran diperbarui.', 'success');
       triggerRefresh();
     }
+  };
+
+  const handleDeleteTransaction = async (id: string) => {
+    await transactionService.deleteTransaction(id);
+    showToast('Transaksi berhasil dihapus.', 'success');
+    triggerRefresh();
   };
 
   if (loading) {
@@ -247,6 +273,8 @@ function AdminWorkspace() {
         onAccept={handleAcceptBooking}
         onReject={handleRejectBooking}
         onChangeStatus={handleChangeBookingStatus}
+        onDelete={handleDeleteBooking}
+        onMarkPaid={handleMarkPaidBooking}
         onOpenPayment={(booking) => {
           if (booking.transaction) {
             setEditingTransaction({
@@ -271,6 +299,7 @@ function AdminWorkspace() {
         transaction={editingTransaction}
         onClose={() => setTxModalOpen(false)}
         onSave={handleSaveTransaction}
+        onDelete={handleDeleteTransaction}
       />
 
       <IncomingOrderModal

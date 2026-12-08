@@ -55,33 +55,53 @@ export function useRealtimeBookings(
     }
   }, []);
 
-  const syncLatestBookings = useCallback(async () => {
+  const syncLatestSnapshot = useCallback(async () => {
     if (!enabled || !supabase) return;
     try {
-      const { data, error } = await supabase
-        .from('bookings')
-        .select('*, transaction:transactions(*)')
-        .order('updated_at', { ascending: false })
-        .limit(25);
+      const [bookingsRes, txRes] = await Promise.all([
+        supabase
+          .from('bookings')
+          .select('*, transaction:transactions(*)')
+          .order('updated_at', { ascending: false })
+          .limit(30),
+        supabase
+          .from('transactions')
+          .select('id, amount, payment_method, payment_status, paid_at, updated_at')
+          .order('updated_at', { ascending: false })
+          .limit(30),
+      ]);
 
-      if (error || !data) return;
+      if (bookingsRes.error || txRes.error) return;
 
-      const list = data as Booking[];
-      const signature = list
-        .map((b) => `${b.id}:${b.status}:${b.updated_at}:${b.transaction?.payment_status ?? ''}`)
+      const list = (bookingsRes.data ?? []) as Booking[];
+      const txList = (txRes.data ?? []) as {
+        id: string;
+        amount: number;
+        payment_method: string;
+        payment_status: string;
+        paid_at: string | null;
+        updated_at: string;
+      }[];
+
+      const bookingSig = list
+        .map((b) => `${b.id}:${b.status}:${b.updated_at}`)
         .join('|');
+      const txSig = txList
+        .map((t) => `${t.id}:${t.amount}:${t.payment_method}:${t.payment_status}:${t.updated_at}`)
+        .join('|');
+      const combinedSignature = `${bookingSig}##${txSig}`;
 
       if (!seededSnapshotRef.current) {
         for (const b of list) {
           alertedIdsRef.current.add(b.id);
         }
-        lastSignatureRef.current = signature;
+        lastSignatureRef.current = combinedSignature;
         seededSnapshotRef.current = true;
         return;
       }
 
-      if (signature !== lastSignatureRef.current) {
-        lastSignatureRef.current = signature;
+      if (combinedSignature !== lastSignatureRef.current) {
+        lastSignatureRef.current = combinedSignature;
         onChangeRef.current?.();
       }
 
@@ -125,7 +145,7 @@ export function useRealtimeBookings(
           (payload) => {
             const b = payload.new as Booking;
             handleNewPendingBooking(b);
-            void syncLatestBookings();
+            void syncLatestSnapshot();
             onChangeRef.current?.();
           }
         )
@@ -133,7 +153,7 @@ export function useRealtimeBookings(
           'postgres_changes',
           { event: 'UPDATE', schema: 'public', table: 'bookings' },
           () => {
-            void syncLatestBookings();
+            void syncLatestSnapshot();
             onChangeRef.current?.();
           }
         )
@@ -141,7 +161,7 @@ export function useRealtimeBookings(
           'postgres_changes',
           { event: 'DELETE', schema: 'public', table: 'bookings' },
           () => {
-            void syncLatestBookings();
+            void syncLatestSnapshot();
             onChangeRef.current?.();
           }
         )
@@ -149,6 +169,7 @@ export function useRealtimeBookings(
           'postgres_changes',
           { event: '*', schema: 'public', table: 'transactions' },
           () => {
+            void syncLatestSnapshot();
             onChangeRef.current?.();
           }
         )
@@ -166,18 +187,17 @@ export function useRealtimeBookings(
         });
     };
 
-    void syncLatestBookings();
+    void syncLatestSnapshot();
     connectChannel();
 
-    // Fallback sinkronisasi ringan tiap 6 detik agar perubahan tetap realtime walau WebSocket terputus
+    // Fallback sinkronisasi ringan tiap 5 detik agar Transaksi, Pendapatan & Booking selalu realtime
     const pollInterval = window.setInterval(() => {
-      void syncLatestBookings();
-    }, 6000);
+      void syncLatestSnapshot();
+    }, 5000);
 
-    // Sinkronkan langsung saat aplikasi kembali dibuka dari background
     const onVisibility = () => {
       if (document.visibilityState === 'visible') {
-        void syncLatestBookings();
+        void syncLatestSnapshot();
         onChangeRef.current?.();
       }
     };
@@ -189,14 +209,14 @@ export function useRealtimeBookings(
             if (accessToken && supabase) {
               void supabase.realtime.setAuth(accessToken);
             }
-            void syncLatestBookings();
+            void syncLatestSnapshot();
             onChangeRef.current?.();
           }
         })
       : null;
 
     const nativeOrderListenerPromise = orderAlertService.addOrderDetectedListener(() => {
-      void syncLatestBookings();
+      void syncLatestSnapshot();
       onChangeRef.current?.();
     });
 
@@ -212,7 +232,7 @@ export function useRealtimeBookings(
         void supabase.removeChannel(channel);
       }
     };
-  }, [enabled, accessToken, handleNewPendingBooking, syncLatestBookings]);
+  }, [enabled, accessToken, handleNewPendingBooking, syncLatestSnapshot]);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
