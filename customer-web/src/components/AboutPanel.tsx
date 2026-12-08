@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import customerSessionImage from '../assets/foto-bersama-customer.jpg';
 import certificateImage from '../assets/sertifikat-slimming-lymphatic.jpg';
+import therapistCertificateImage from '../assets/terapis-jeni-sertifikat.jpg';
 import type {
   BusinessProfile,
   OperatingHour,
@@ -49,6 +50,23 @@ interface PreviewPhoto {
   title: string;
   alt: string;
 }
+
+const CERTIFICATE_GALLERY = [
+  {
+    src: therapistCertificateImage,
+    title: 'Terapis Jeni Anggraini & Sertifikat Pelatihan Slimming Lymphatic',
+    alt: 'Foto terapis Jeni Anggraini memegang Sertifikat Pelatihan Slimming Lymphatic',
+    label: 'Lihat Foto',
+    imgClassName: 'aspect-[4/3] w-full object-cover object-top',
+  },
+  {
+    src: certificateImage,
+    title: 'Sertifikat Pelatihan Slimming Lymphatic — Jeni Anggraini',
+    alt: 'Sertifikat Pelatihan Slimming Lymphatic atas nama Jeni Anggraini',
+    label: 'Perbesar Sertifikat',
+    imgClassName: 'aspect-[4/3] w-full object-cover object-center',
+  },
+];
 
 export function AboutPanel({
   business,
@@ -134,27 +152,32 @@ export function AboutPanel({
           </h3>
         </div>
 
-        <button
-          type="button"
-          onClick={() =>
-            setPreviewPhoto({
-              src: certificateImage,
-              title: 'Sertifikat Pelatihan Slimming Lymphatic — Jeni Anggraini',
-              alt: 'Sertifikat Pelatihan Slimming Lymphatic atas nama Jeni Anggraini',
-            })
-          }
-          className="group relative block w-full overflow-hidden rounded-2xl border border-beige-200 bg-cream-50 text-left focus:outline-none focus:ring-2 focus:ring-brown-700/30"
-        >
-          <img
-            src={certificateImage}
-            alt="Sertifikat Pelatihan Slimming Lymphatic atas nama Jeni Anggraini"
-            className="w-full object-cover transition-transform duration-300 group-hover:scale-[1.01]"
-          />
-          <span className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1.5 rounded-full bg-brown-900/80 px-3 py-1.5 text-[11px] font-semibold text-white backdrop-blur-sm">
-            <ZoomIn className="h-3.5 w-3.5" />
-            Perbesar Sertifikat
-          </span>
-        </button>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {CERTIFICATE_GALLERY.map((photo) => (
+            <button
+              key={photo.title}
+              type="button"
+              onClick={() =>
+                setPreviewPhoto({
+                  src: photo.src,
+                  title: photo.title,
+                  alt: photo.alt,
+                })
+              }
+              className="group relative block w-full overflow-hidden rounded-2xl border border-beige-200 bg-cream-50 text-left focus:outline-none focus:ring-2 focus:ring-brown-700/30"
+            >
+              <img
+                src={photo.src}
+                alt={photo.alt}
+                className={`${photo.imgClassName} transition-transform duration-300 group-hover:scale-[1.01]`}
+              />
+              <span className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1.5 rounded-full bg-brown-900/80 px-3 py-1.5 text-[11px] font-semibold text-white backdrop-blur-sm">
+                <ZoomIn className="h-3.5 w-3.5" />
+                {photo.label}
+              </span>
+            </button>
+          ))}
+        </div>
 
         <div className="rounded-2xl border border-beige-200 bg-cream-50/70 px-3.5 py-2.5">
           <p className="text-xs font-bold text-brown-900">
